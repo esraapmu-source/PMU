@@ -1,0 +1,42 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@theme {
+	--color-ivory: #f8f3ed;
+	--color-nude: #e2c9bc;
+	--color-rose-brown: #b88c7d;
+	--color-champagne: #c4a16a;
+	--color-deep-brown: #35272d;
+	--font-serif: "Cormorant Garamond", "Noto Naskh Arabic", serif;
+	--font-sans: "IBM Plex Sans Arabic", "Source Sans 3", system-ui, sans-serif;
+}
+
+html {
+	scroll-behavior: smooth;
+}
+
+body {
+	margin: 0;
+	min-height: 100dvh;
+	background: var(--color-ivory);
+	color: var(--color-deep-brown);
+	font-family: var(--font-sans);
+}
+
+h1,
+h2,
+h3 {
+	font-family: var(--font-serif);
+	font-weight: 500;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	html {
+		scroll-behavior: auto;
+	}
+
+	* {
+		animation: none !important;
+		transition: none !important;
+	}
+}

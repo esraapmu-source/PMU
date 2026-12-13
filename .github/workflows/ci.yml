@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Lint, test, and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check:ci
+        env:
+          # Optional Neon test branch. Live integrity tests skip when unset.
+          # Never set DATABASE_URL (production) in GitHub Actions.
+          DATABASE_URL_TEST: ${{ secrets.DATABASE_URL_TEST }}
+          CLERK_PUBLISHABLE_KEY: ${{ secrets.CLERK_PUBLISHABLE_KEY }}
+          APP_ENV: test
+          ALLOW_TEST_AUTH: "true"
+          EMAIL_ENABLED: "false"
+
+  e2e:
+    name: Playwright
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: validate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+        env:
+          EMAIL_ENABLED: "false"
+
+  no-deploy:
+    name: Block production deploy from CI
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm this workflow never deploys
+        run: |
+          echo "GitHub Actions validates only. Production wrangler deploy requires owner approval (Esraapmu@gmail.com)."
+          echo "EMAIL_ENABLED remains false unless the owner enables a verified Resend domain."

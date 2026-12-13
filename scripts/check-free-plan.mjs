@@ -1,0 +1,48 @@
+import { readFile } from "node:fs/promises";
+
+const PAID_OR_UNWANTED_KEYS = [
+	"ai",
+	"browser",
+	"containers",
+	"dispatch_namespaces",
+	"durable_objects",
+	"hyperdrive",
+	"queues",
+	"vectorize",
+	"workflows",
+	"analytics_engine",
+];
+
+const raw = await readFile("wrangler.jsonc", "utf8");
+const json = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, "").replace(/,(\s*[}\]])/g, "$1"));
+
+const hits = PAID_OR_UNWANTED_KEYS.filter((key) => key in json);
+if (hits.length > 0) {
+	console.error(`Wrangler config contains paid or unused Cloudflare products: ${hits.join(", ")}`);
+	process.exit(1);
+}
+
+if (!json.r2_buckets || json.r2_buckets.length !== 2) {
+	console.error("Expected two free-tier R2 buckets: PUBLIC_ASSETS and PRIVATE_RECORDS.");
+	process.exit(1);
+}
+
+if (json.vars?.EMAIL_ENABLED === "true") {
+	console.error("EMAIL_ENABLED must remain false until Resend is configured.");
+	process.exit(1);
+}
+
+const development = json.env?.development;
+if (development) {
+	if (development.vars?.EMAIL_ENABLED === "true") {
+		console.error("Development EMAIL_ENABLED must remain false until Resend is configured.");
+		process.exit(1);
+	}
+	if (!development.r2_buckets || development.r2_buckets.length !== 2) {
+		console.error("Development env must declare two R2 buckets.");
+		process.exit(1);
+	}
+}
+
+console.log("Free-plan compatibility check passed (no paid Cloudflare products declared).");
+console.log(`Worker name=${json.name} compatibility_date=${json.compatibility_date}`);

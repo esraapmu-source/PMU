@@ -1,0 +1,70 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "esraa-pmu-studio",
+	"main": "./src/worker/index.ts",
+	"compatibility_date": "2026-12-13",
+	"compatibility_flags": ["nodejs_compat"],
+	"observability": {
+		"enabled": true,
+		"traces": {
+			"enabled": true,
+			"head_sampling_rate": 1
+		}
+	},
+	"upload_source_maps": true,
+	"workers_dev": true,
+	"preview_urls": false,
+	"assets": {
+		"directory": "./dist/client",
+		"not_found_handling": "single-page-application"
+	},
+	"triggers": {
+		"crons": ["0 6 * * *"]
+	},
+	"r2_buckets": [
+		{
+			"binding": "PUBLIC_ASSETS",
+			"bucket_name": "esraa-pmu-public-assets"
+		},
+		{
+			"binding": "PRIVATE_RECORDS",
+			"bucket_name": "esraa-pmu-private-records"
+		}
+	],
+	"vars": {
+		"APP_NAME": "esraa-pmu-studio",
+		"DEFAULT_LOCALE": "ar",
+		"TIMEZONE": "Africa/Cairo",
+		"CURRENCY": "EGP",
+		"EMAIL_ENABLED": "false",
+		"OWNER_EMAIL": "Esraapmu@gmail.com"
+	},
+	"env": {
+		"development": {
+			"name": "esraa-pmu-studio-dev",
+			"workers_dev": true,
+			"preview_urls": false,
+			"vars": {
+				"APP_NAME": "esraa-pmu-studio-dev",
+				"DEFAULT_LOCALE": "ar",
+				"TIMEZONE": "Africa/Cairo",
+				"CURRENCY": "EGP",
+				"EMAIL_ENABLED": "false",
+				"OWNER_EMAIL": "Esraapmu@gmail.com"
+			},
+			"r2_buckets": [
+				{
+					"binding": "PUBLIC_ASSETS",
+					"bucket_name": "esraa-pmu-public-assets-dev"
+				},
+				{
+					"binding": "PRIVATE_RECORDS",
+					"bucket_name": "esraa-pmu-private-records-dev"
+				}
+			],
+			"triggers": {
+				"crons": ["0 6 * * *"]
+			}
+		}
+	}
+}

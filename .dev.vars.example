@@ -1,0 +1,27 @@
+# Copy to .dev.vars for local development. Never commit real secrets.
+
+# Production Neon URL. Leave empty on developer machines.
+DATABASE_URL=
+
+# Non-production Neon branch for the Cloudflare development Worker.
+DATABASE_URL_DEV=
+
+# Separate Neon branch for tests and `npm run db:migrate:test`.
+# Never point this at production.
+DATABASE_URL_TEST=
+
+# Clerk. Admin authorization uses OWNER_CLERK_USER_ID from a verified session, never a client-submitted email/role.
+CLERK_PUBLISHABLE_KEY=
+CLERK_SECRET_KEY=
+CLERK_JWT_KEY=
+OWNER_CLERK_USER_ID=
+
+# Resend stays disabled until EMAIL_ENABLED=true in Wrangler vars AND this key exists.
+RESEND_API_KEY=
+
+# Cloudflare Turnstile (site key may also be a Wrangler var; secret stays here)
+TURNSTILE_SECRET_KEY=
+
+# Production release gates (never set these in GitHub Actions)
+# ALLOW_PRODUCTION_MIGRATE=I_UNDERSTAND
+# OWNER_APPROVE_PRODUCTION=I_APPROVE

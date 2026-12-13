@@ -1,0 +1,17 @@
+{
+	"name": "Esraa PMU Studio",
+	"short_name": "Esraa PMU",
+	"start_url": "/",
+	"display": "standalone",
+	"background_color": "#F8F3ED",
+	"theme_color": "#F8F3ED",
+	"lang": "ar",
+	"dir": "rtl",
+	"icons": [
+		{
+			"src": "/vite.svg",
+			"sizes": "any",
+			"type": "image/svg+xml"
+		}
+	]
+}
