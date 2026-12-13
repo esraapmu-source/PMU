@@ -4,6 +4,9 @@ import { readBinding } from "../bindings";
 import { loadSnapshot } from "../cms/load";
 import { renderSearchHtml } from "../cms/html";
 import { publicAssets, storageConfigured } from "../media/r2";
+import { localeFromRequest } from "../../shared/locale";
+
+export { localeFromRequest };
 
 export const publicConfigSchema = z.object({
 	clerkPublishableKey: z.string().nullable(),
@@ -13,13 +16,6 @@ export const publicConfigSchema = z.object({
 	ownerEmail: z.string(),
 	adminRegistration: z.literal("disabled"),
 });
-
-function localeFromRequest(request: Request): "ar" | "en" {
-	const url = new URL(request.url);
-	if (url.searchParams.get("lang") === "en") return "en";
-	if (request.headers.get("cookie")?.includes("esraa-pmu-lang=en")) return "en";
-	return "ar";
-}
 
 export const publicRoutes = new Hono<{ Bindings: Env }>()
 	.get("/config", (c) => {
@@ -86,5 +82,3 @@ export async function servePublicObject(env: Env, key: string): Promise<Response
 	headers.set("cache-control", "public, max-age=86400");
 	return new Response(object.body, { headers });
 }
-
-export { localeFromRequest };

@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { isEmailEnabled, readBinding } from "./bindings";
+import { databaseConfigured } from "./db/client";
 import {
 	decorateSpaHtml,
 	pageFromPath,
@@ -30,9 +31,7 @@ app.get("/api/health", (c) => {
 		runtime: "cloudflare-workers" as const,
 		emailEnabled,
 		integrations: {
-			database: readBinding(c.env, "DATABASE_URL")
-				? "configured"
-				: "not_configured",
+			database: databaseConfigured(c.env) ? "configured" : "not_configured",
 			clerk:
 				readBinding(c.env, "CLERK_SECRET_KEY") &&
 				readBinding(c.env, "CLERK_PUBLISHABLE_KEY")
@@ -71,7 +70,7 @@ app.get("/robots.txt", (c) =>
 
 app.get("/sitemap.xml", async (c) => {
 	const origin = new URL(c.req.url).origin;
-	const snapshot = await loadSnapshot(c.env, "ar");
+	const snapshot = await loadSnapshot(c.env, localeFromRequest(c.req.raw));
 	return c.body(sitemapXml(origin, snapshot), 200, {
 		"content-type": "application/xml; charset=utf-8",
 	});

@@ -1,5 +1,5 @@
-import { neonConfig, Pool } from "@neondatabase/serverless";
 import { lipBlushSecondSessionIsNotASale } from "../../shared/finance";
+import { withPg } from "../db/client";
 
 export async function redeemSession(input: {
 	databaseUrl: string;
@@ -14,9 +14,7 @@ export async function redeemSession(input: {
 	practitionerName?: string;
 	retouchOfSessionId?: string;
 }): Promise<{ sessionId: string; includedInPackage: boolean }> {
-	neonConfig.webSocketConstructor = WebSocket;
-	const pool = new Pool({ connectionString: input.databaseUrl });
-	const client = await pool.connect();
+	return withPg(input.databaseUrl, async (client) => {
 	try {
 		await client.query("BEGIN");
 		const plan = await client.query(
@@ -103,8 +101,6 @@ export async function redeemSession(input: {
 			/* ignore */
 		}
 		throw error;
-	} finally {
-		client.release();
-		await pool.end();
 	}
+	});
 }

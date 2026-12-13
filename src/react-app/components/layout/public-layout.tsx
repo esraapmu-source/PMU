@@ -1,35 +1,39 @@
 import type { CSSProperties } from "react";
-import { NavLink, Outlet } from "react-router";
+import { Link, NavLink, Outlet } from "react-router";
 import { useTranslation } from "react-i18next";
 import { LanguageSwitcher } from "@/components/language-switcher";
+import { StudioContacts } from "@/components/studio-contacts";
+import { buttonVariants } from "@/components/ui/button-variants";
+import { useAppLocale } from "@/hooks/use-app-locale";
 import { mediaUrl, usePublicSite } from "@/hooks/use-public-site";
 import { STUDIO } from "@/lib/studio";
+import { OWNER_LOGO_SRC } from "../../../shared/gallery";
 import { cn } from "@/lib/utils";
 
 const LINKS = [
 	{ to: "/", key: "nav.home", vis: "home" },
-	{ to: "/services", key: "nav.services", vis: "services" },
 	{ to: "/gallery", key: "nav.gallery", vis: "gallery" },
-	{ to: "/about", key: "nav.about", vis: "about" },
-	{ to: "/book", key: "nav.book", vis: "book" },
-	{ to: "/contact", key: "nav.contact", vis: "contact" },
-	{ to: "/search", key: "nav.search", vis: "home" },
+	{ to: "/services", key: "nav.services", vis: "services" },
+] as const;
+
+const DOCK = [
+	{ to: "/", key: "nav.home" },
+	{ to: "/gallery", key: "nav.gallery" },
+	{ to: "/services", key: "nav.services" },
 ] as const;
 
 export function PublicLayout() {
-	const { t, i18n } = useTranslation();
+	const { t } = useTranslation();
 	const publicSite = usePublicSite();
 	const branding = publicSite.data?.site.branding;
 	const visibility = publicSite.data?.site.visibility;
 	const colors = branding?.colors;
-	const locale = i18n.resolvedLanguage === "en" ? "en" : "ar";
+	const locale = useAppLocale();
 	const brand =
 		locale === "en"
-			? branding?.nameEn ?? STUDIO.nameEn
-			: branding?.nameAr ?? STUDIO.nameAr;
-	const logo = mediaUrl(branding?.logoKey);
-	const instagram = publicSite.data?.site.social.instagram;
-
+			? (branding?.nameEn ?? STUDIO.nameEn)
+			: (branding?.nameAr ?? STUDIO.nameAr);
+	const logo = mediaUrl(branding?.logoKey) ?? OWNER_LOGO_SRC;
 	return (
 		<div
 			className="min-h-dvh bg-ivory text-deep-brown"
@@ -45,13 +49,23 @@ export function PublicLayout() {
 					: undefined
 			}
 		>
-			<header className="border-b border-nude/80 bg-ivory/90 backdrop-blur">
-				<div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-					<NavLink to="/" className="flex items-center gap-3 font-serif text-2xl tracking-wide">
-						{logo ? <img src={logo} alt="" className="h-10 w-auto" /> : null}
-						{brand}
+			<header className="sticky top-0 z-40 border-b border-nude/70 bg-ivory/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+				<div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5">
+					<NavLink
+						to="/"
+						className="flex min-w-0 items-center gap-2 font-serif text-xl tracking-wide sm:text-2xl"
+					>
+						{logo ? (
+							<img
+								src={`${logo}?v=2`}
+								alt={brand}
+								className="h-11 w-auto max-w-[9.5rem] object-contain object-left mix-blend-multiply sm:h-14 sm:max-w-[12rem]"
+							/>
+						) : (
+							<span className="truncate">{brand}</span>
+						)}
 					</NavLink>
-					<nav className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+					<nav className="hidden items-center gap-x-4 gap-y-2 text-sm md:flex">
 						{LINKS.filter((link) => visibility?.[link.vis] !== false).map((link) => (
 							<NavLink
 								key={link.to}
@@ -59,7 +73,7 @@ export function PublicLayout() {
 								end={link.to === "/"}
 								className={({ isActive }) =>
 									cn(
-										"pb-0.5",
+										"pb-0.5 transition-colors duration-200",
 										isActive
 											? "border-b border-champagne text-deep-brown"
 											: "text-deep-brown/70 hover:text-deep-brown",
@@ -69,31 +83,69 @@ export function PublicLayout() {
 								{t(link.key)}
 							</NavLink>
 						))}
-						<NavLink to="/admin" className="text-deep-brown/70 hover:text-deep-brown">
-							{t("nav.admin")}
+						<NavLink to="/search" className="text-deep-brown/70 hover:text-deep-brown">
+							{t("nav.search")}
 						</NavLink>
 						<LanguageSwitcher />
+						{visibility?.book !== false ? (
+							<Link
+								to="/book"
+								className={cn(buttonVariants({ size: "sm" }), "ms-1 min-h-9")}
+							>
+								{t("home.ctaBook")}
+							</Link>
+						) : null}
 					</nav>
+					<div className="flex items-center gap-2 md:hidden">
+						{visibility?.book !== false ? (
+							<Link
+								to="/book"
+								className={cn(buttonVariants({ size: "sm" }), "min-h-9 px-3 text-xs")}
+							>
+								{t("home.ctaBook")}
+							</Link>
+						) : null}
+						<LanguageSwitcher />
+					</div>
 				</div>
 			</header>
-			<main className="mx-auto w-full max-w-6xl px-4 py-10">
+			<main className="mx-auto w-full max-w-6xl px-4 py-6 pb-24 sm:py-10 md:pb-12">
 				<Outlet />
 			</main>
-			<footer className="border-t border-nude px-4 py-8 text-center text-sm text-deep-brown/70">
+			<nav className="fixed inset-x-0 bottom-0 z-40 border-t border-nude/80 bg-ivory/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
+				<ul className="grid grid-cols-3">
+					{DOCK.map((link) => (
+						<li key={link.to}>
+							<NavLink
+								to={link.to}
+								end={link.to === "/"}
+								className={({ isActive }) =>
+									cn(
+										"flex min-h-14 flex-col items-center justify-center px-1 text-[11px] tracking-wide",
+										isActive ? "text-rose-brown" : "text-deep-brown/65",
+									)
+								}
+							>
+								{t(link.key)}
+							</NavLink>
+						</li>
+					))}
+				</ul>
+			</nav>
+			<footer className="border-t border-nude px-4 py-8 pb-28 text-center text-sm text-deep-brown/70 md:pb-8">
 				<p className="font-serif text-lg text-deep-brown">
 					{locale === "en"
-						? branding?.taglineEn ?? t("meta.tagline")
-						: branding?.taglineAr ?? t("meta.tagline")}
+						? (branding?.taglineEn ?? t("meta.tagline"))
+						: (branding?.taglineAr ?? t("meta.tagline"))}
 				</p>
-				<p className="mt-2">{t("footer.rights")}</p>
-				<div className="mt-3 flex justify-center gap-4">
+				<p className="mt-2">
+					{t("footer.rights")} · {locale === "en" ? STUDIO.cityEn : STUDIO.cityAr}
+				</p>
+				<StudioContacts layout="row" showEmail={false} className="mt-4 text-sm" />
+				<div className="mt-4 flex flex-wrap justify-center gap-4">
 					<NavLink to="/privacy">{t("nav.privacy")}</NavLink>
 					<NavLink to="/booking-policy">{t("nav.bookingPolicy")}</NavLink>
-					{instagram ? (
-						<a href={instagram} rel="noreferrer">
-							Instagram
-						</a>
-					) : null}
+					<NavLink to="/admin">{t("nav.admin")}</NavLink>
 				</div>
 			</footer>
 		</div>

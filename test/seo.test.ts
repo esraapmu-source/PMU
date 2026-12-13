@@ -15,14 +15,16 @@ describe("Workers HTML for search engines", () => {
 		expect(html).not.toMatch(/Loved my brows|best PMU in the world/i);
 	});
 
-	it("keeps gallery and reviews empty of fabricated results", async () => {
+	it("publishes owner gallery work from Tanta and keeps reviews empty of fabricated copy", async () => {
 		const gallery = await SELF.fetch("https://example.com/gallery");
 		const reviews = await SELF.fetch("https://example.com/reviews");
 		const galleryHtml = await gallery.text();
 		const reviewsHtml = await reviews.text();
-		expect(galleryHtml).toMatch(/No owner-approved marketing photographs yet|لا توجد صور تسويقية/);
+		expect(galleryHtml).toMatch(/Tanta|طنطا/);
+		expect(galleryHtml).toContain("/gallery/01.jpg");
 		expect(reviewsHtml).toMatch(/No approved reviews to display|لا آراء معتمدة/);
 		expect(galleryHtml).not.toContain("http://stock-before-after");
+		expect(reviewsHtml).not.toMatch(/Loved my brows|best PMU in the world/i);
 	});
 
 	it("exposes sitemap and robots", async () => {

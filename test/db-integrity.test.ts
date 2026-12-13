@@ -1,6 +1,5 @@
 import { env } from "cloudflare:test";
-import { neon } from "@neondatabase/serverless";
-import { drizzle } from "drizzle-orm/neon-http";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { getTableName, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { INITIAL_SERVICES, REQUIRED_TABLES } from "../src/shared/catalog";
@@ -34,13 +33,15 @@ describe("Neon database integrity (test branch only)", () => {
 		expect(true).toBe(true);
 	});
 
-	it("seeds idempotently and rejects negative catalog prices", async () => {
+	it("seeds idempotently and rejects negative catalog prices", { timeout: 20_000 }, async () => {
 		const testUrl = readBinding(env, "DATABASE_URL_TEST");
 		if (!testUrl) {
 			return;
 		}
 
-		const db = drizzle(neon(testUrl), { schema });
+		const { withPg } = await import("../src/worker/db/client");
+		await withPg(testUrl, async (client) => {
+		const db = drizzle(client, { schema });
 		const existing = await db.execute(sql`
 			select to_regclass('public.services') as services
 		`);
@@ -67,5 +68,6 @@ describe("Neon database integrity (test branch only)", () => {
 				-1
 			)`),
 		).rejects.toBeTruthy();
+		});
 	});
 });

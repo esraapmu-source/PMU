@@ -1,6 +1,10 @@
 import { createMiddleware } from "hono/factory";
 import { readBinding } from "../bindings";
-import { createHttpDb } from "../db/client";
+import {
+	connectionStringFromEnv,
+	withDb,
+	type AppDatabase,
+} from "../db/client";
 import { authorizeOwner } from "./staff";
 import { resolveVerifiedIdentity, testAuthEnabled } from "./identity";
 import type { VerifiedIdentity } from "./identity";
@@ -9,6 +13,8 @@ import type { StaffRecord } from "./access";
 export type AuthVariables = {
 	identity: VerifiedIdentity;
 	staff: StaffRecord;
+	db: AppDatabase;
+	databaseUrl: string;
 };
 
 export const requireOwner = createMiddleware<{
@@ -27,18 +33,20 @@ export const requireOwner = createMiddleware<{
 		return c.json({ error: "unauthenticated" }, 401);
 	}
 
-	const databaseUrl = readBinding(c.env, "DATABASE_URL");
+	const databaseUrl = connectionStringFromEnv(c.env);
 	if (!databaseUrl) {
 		return c.json({ error: "database_not_configured" }, 503);
 	}
 
 	try {
-		const db = createHttpDb(databaseUrl);
-		const staff = await authorizeOwner(c.env, db, identity);
-		c.set("identity", identity);
-		c.set("staff", staff);
-		await next();
-		return;
+		return await withDb(databaseUrl, async (db) => {
+			const staff = await authorizeOwner(c.env, db, identity);
+			c.set("identity", identity);
+			c.set("staff", staff);
+			c.set("db", db);
+			c.set("databaseUrl", databaseUrl);
+			await next();
+		});
 	} catch (error) {
 		if (error instanceof Error && error.name === "AuthError") {
 			return c.json({ error: "unauthenticated" }, 401);

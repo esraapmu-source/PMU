@@ -19,8 +19,9 @@ import { BookWizardPage } from "@/pages/book-wizard-page";
 import { ManageBookingPage } from "@/pages/manage-booking-page";
 import {
 	CmsPage,
-	ContactPage,
+	GalleryPage,
 	HomePage,
+	ReviewsPage,
 	SearchPage,
 	ServiceDetailPage,
 	ServicesPage,
@@ -35,16 +36,7 @@ function AppRoutes() {
 				<Route index element={<HomePage />} />
 				<Route path="services" element={<ServicesPage />} />
 				<Route path="services/:slug" element={<ServiceDetailPage />} />
-				<Route
-					path="gallery"
-					element={
-						<CmsPage
-							slug="gallery"
-							fallbackTitle="Gallery"
-							fallbackBody="No owner-approved marketing photographs yet."
-						/>
-					}
-				/>
+				<Route path="gallery" element={<GalleryPage />} />
 				<Route
 					path="about"
 					element={
@@ -52,21 +44,12 @@ function AppRoutes() {
 					}
 				/>
 				<Route path="book" element={<BookWizardPage />} />
-				<Route
-					path="reviews"
-					element={
-						<CmsPage
-							slug="reviews"
-							fallbackTitle="Reviews"
-							fallbackBody="No approved reviews to display."
-						/>
-					}
-				/>
+				<Route path="reviews" element={<ReviewsPage />} />
 				<Route
 					path="faq"
 					element={<CmsPage slug="faq" fallbackTitle="FAQ" fallbackBody="" />}
 				/>
-				<Route path="contact" element={<ContactPage />} />
+				<Route path="contact" element={<Navigate to="/" replace />} />
 				<Route path="search" element={<SearchPage />} />
 				<Route
 					path="privacy"

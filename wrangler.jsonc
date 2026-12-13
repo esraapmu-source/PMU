@@ -15,25 +15,31 @@
 	"workers_dev": true,
 	"preview_urls": false,
 	"assets": {
-		"directory": "./dist/client",
-		"not_found_handling": "single-page-application"
+		"not_found_handling": "single-page-application",
+		"run_worker_first": ["/api/*", "/cdn/*", "/robots.txt", "/sitemap.xml"]
 	},
 	"triggers": {
 		"crons": ["0 6 * * *"]
 	},
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE",
+			"id": "00000000000000000000000000000000"
+		}
+	],
 	"r2_buckets": [
 		{
-			"binding": "PUBLIC_ASSETS",
+			"binding": "R2_PUBLIC",
 			"bucket_name": "esraa-pmu-public-assets"
 		},
 		{
-			"binding": "PRIVATE_RECORDS",
+			"binding": "R2_PRIVATE",
 			"bucket_name": "esraa-pmu-private-records"
 		}
 	],
 	"vars": {
 		"APP_NAME": "esraa-pmu-studio",
-		"DEFAULT_LOCALE": "ar",
+		"DEFAULT_LOCALE": "en",
 		"TIMEZONE": "Africa/Cairo",
 		"CURRENCY": "EGP",
 		"EMAIL_ENABLED": "false",
@@ -46,19 +52,25 @@
 			"preview_urls": false,
 			"vars": {
 				"APP_NAME": "esraa-pmu-studio-dev",
-				"DEFAULT_LOCALE": "ar",
+				"DEFAULT_LOCALE": "en",
 				"TIMEZONE": "Africa/Cairo",
 				"CURRENCY": "EGP",
 				"EMAIL_ENABLED": "false",
 				"OWNER_EMAIL": "Esraapmu@gmail.com"
 			},
+			"hyperdrive": [
+				{
+					"binding": "HYPERDRIVE",
+					"id": "00000000000000000000000000000000"
+				}
+			],
 			"r2_buckets": [
 				{
-					"binding": "PUBLIC_ASSETS",
+					"binding": "R2_PUBLIC",
 					"bucket_name": "esraa-pmu-public-assets-dev"
 				},
 				{
-					"binding": "PRIVATE_RECORDS",
+					"binding": "R2_PRIVATE",
 					"bucket_name": "esraa-pmu-private-records-dev"
 				}
 			],

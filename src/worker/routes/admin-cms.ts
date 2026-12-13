@@ -4,8 +4,6 @@ import { z } from "zod";
 import type { AuthVariables } from "../auth/middleware";
 import { requireOwner } from "../auth/middleware";
 import { loadSiteDocument, loadSnapshot } from "../cms/load";
-import { readBinding } from "../bindings";
-import { createHttpDb } from "../db/client";
 import { services, settings, websiteContent } from "../db/schema";
 import { DEFAULT_PAGES, PUBLIC_PAGE_SLUGS, siteDocumentSchema } from "../../shared/site";
 
@@ -39,7 +37,7 @@ export const adminCmsRoutes = new Hono<{
 	})
 	.put("/site", async (c) => {
 		const body = siteDocumentSchema.parse(await c.req.json());
-		const db = createHttpDb(readBinding(c.env, "DATABASE_URL")!);
+		const db = c.get("db");
 		await db
 			.insert(settings)
 			.values({ key: "site.draft", value: body })
@@ -50,7 +48,7 @@ export const adminCmsRoutes = new Hono<{
 		return c.json({ ok: true, status: "draft" });
 	})
 	.post("/publish", async (c) => {
-		const db = createHttpDb(readBinding(c.env, "DATABASE_URL")!);
+		const db = c.get("db");
 		const draft = await loadSiteDocument(c.env, "draft");
 		await db
 			.insert(settings)
@@ -70,12 +68,12 @@ export const adminCmsRoutes = new Hono<{
 		return c.json({ ok: true, status: "published" });
 	})
 	.get("/preview", async (c) => {
-		const locale = c.req.query("lang") === "en" ? "en" : "ar";
+		const locale = c.req.query("lang") === "ar" ? "ar" : "en";
 		const snapshot = await loadSnapshot(c.env, locale, "draft");
 		return c.json(snapshot);
 	})
 	.get("/pages", async (c) => {
-		const db = createHttpDb(readBinding(c.env, "DATABASE_URL")!);
+		const db = c.get("db");
 		const rows = await db.select().from(websiteContent);
 		return c.json({ pages: rows, slugs: PUBLIC_PAGE_SLUGS, defaults: DEFAULT_PAGES });
 	})
@@ -85,7 +83,7 @@ export const adminCmsRoutes = new Hono<{
 			return c.json({ error: "unknown_page" }, 400);
 		}
 		const body = pageBodySchema.parse(await c.req.json());
-		const db = createHttpDb(readBinding(c.env, "DATABASE_URL")!);
+		const db = c.get("db");
 		const published = body.status === "published";
 		await db
 			.insert(websiteContent)
@@ -115,7 +113,7 @@ export const adminCmsRoutes = new Hono<{
 	})
 	.put("/catalog/:slug", async (c) => {
 		const body = serviceUpdateSchema.parse(await c.req.json());
-		const db = createHttpDb(readBinding(c.env, "DATABASE_URL")!);
+		const db = c.get("db");
 		const [existing] = await db
 			.select()
 			.from(services)

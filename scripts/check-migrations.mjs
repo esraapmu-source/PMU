@@ -49,15 +49,21 @@ if (/\b(drop\s+table|truncate\s+table|drop\s+schema)\b/i.test(sql)) {
 }
 
 for (const table of REQUIRED_TABLES) {
-	const created =
-		sql.includes(`CREATE TABLE "${table}"`) || sql.includes(`CREATE TABLE ${table}`);
+		const created =
+			sql.includes(`CREATE TABLE "${table}"`) ||
+			sql.includes(`CREATE TABLE IF NOT EXISTS "${table}"`) ||
+			sql.includes(`CREATE TABLE ${table}`) ||
+			sql.includes(`CREATE TABLE IF NOT EXISTS ${table}`);
 	if (!created && table !== "cms_objects") {
 		console.error(`Missing table ${table}`);
 		process.exit(1);
 	}
 }
 
-if (!sql.includes('CREATE TABLE "cms_objects"')) {
+if (
+	!sql.includes('CREATE TABLE "cms_objects"') &&
+	!sql.includes('CREATE TABLE IF NOT EXISTS "cms_objects"')
+) {
 	console.error("Missing cms_objects table");
 	process.exit(1);
 }

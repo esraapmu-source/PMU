@@ -28,7 +28,7 @@ describe("public booking API", () => {
 	it("keeps DATABASE_URL out of public config", () => {
 		const parsed = publicConfigSchema.parse({
 			clerkPublishableKey: null,
-			defaultLocale: "ar",
+			defaultLocale: "en",
 			timezone: "Africa/Cairo",
 			currency: "EGP",
 			ownerEmail: "Esraapmu@gmail.com",
@@ -43,21 +43,19 @@ describe("concurrent booking (Neon test branch)", () => {
 		const testUrl = readBinding(env, "DATABASE_URL_TEST");
 		if (!testUrl) return;
 
-		const sqlMod = await import("@neondatabase/serverless");
-		const sql = sqlMod.neon(testUrl);
-		const services = await sql.query(
-			`select id from services where slug = 'microblading' and booking_enabled = true limit 1`,
-			[],
-		);
-		const serviceRows = Array.isArray(services) ? services : [];
-		const serviceId = serviceRows[0]?.id as string | undefined;
+		const { withPg } = await import("../src/worker/db/client");
+		const serviceId = await withPg(testUrl, async (sql) => {
+			const services = await sql.query(
+				`select id from services where slug = 'microblading' and booking_enabled = true limit 1`,
+			);
+			return services.rows[0]?.id as string | undefined;
+		});
 		if (!serviceId) return;
 
 		const startsAt = `2099-06-01T12:00:00.000Z`;
-		await sql.query(
-			`delete from appointments where starts_at = $1::timestamptz`,
-			[startsAt],
-		);
+		await withPg(testUrl, async (sql) => {
+			await sql.query(`delete from appointments where starts_at = $1::timestamptz`, [startsAt]);
+		});
 
 		const attempts = await Promise.allSettled([
 			createBooking({
@@ -96,17 +94,14 @@ describe("concurrent booking (Neon test branch)", () => {
 	it("replays the same idempotency key instead of inserting twice", async () => {
 		const testUrl = readBinding(env, "DATABASE_URL_TEST");
 		if (!testUrl) return;
-		const sqlMod = await import("@neondatabase/serverless");
-		const sql = sqlMod.neon(testUrl);
-		const services = await sql.query(
-			`select id from services where slug = 'correction' limit 1`,
-			[],
-		);
-		const serviceRows = Array.isArray(services) ? services : [];
-		const serviceId = serviceRows[0]?.id as string | undefined;
+		const { withPg } = await import("../src/worker/db/client");
+		const serviceId = await withPg(testUrl, async (sql) => {
+			const services = await sql.query(`select id from services where slug = 'correction' limit 1`);
+			return services.rows[0]?.id as string | undefined;
+		});
 		if (!serviceId) return;
 		const key = crypto.randomUUID();
-		const startsAt = `2099-07-01T12:00:00.000Z`;
+		const startsAt = `2099-08-${String(10 + Math.floor(Math.random() * 18)).padStart(2, "0")}T12:00:00.000Z`;
 		const first = await createBooking({
 			databaseUrl: testUrl,
 			serviceId,

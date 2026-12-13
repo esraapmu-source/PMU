@@ -10,6 +10,10 @@ DATABASE_URL_DEV=
 # Never point this at production.
 DATABASE_URL_TEST=
 
+# Local Hyperdrive simulation. Use a DIRECT (unpooled) Neon URL, never the -pooler host.
+# Wrangler maps this to env.HYPERDRIVE.connectionString during `vite` / `wrangler dev`.
+CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=
+
 # Clerk. Admin authorization uses OWNER_CLERK_USER_ID from a verified session, never a client-submitted email/role.
 CLERK_PUBLISHABLE_KEY=
 CLERK_SECRET_KEY=

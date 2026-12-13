@@ -1,13 +1,12 @@
 import { useEffect } from "react";
-import { useTranslation } from "react-i18next";
+import { localeDirection } from "../../shared/locale";
+import { useAppLocale } from "./use-app-locale";
 
 export function useDocumentDirection() {
-	const { i18n } = useTranslation();
+	const locale = useAppLocale();
 
 	useEffect(() => {
-		const lang = i18n.resolvedLanguage === "en" ? "en" : "ar";
-		const dir = lang === "ar" ? "rtl" : "ltr";
-		document.documentElement.lang = lang;
-		document.documentElement.dir = dir;
-	}, [i18n.resolvedLanguage]);
+		document.documentElement.lang = locale;
+		document.documentElement.dir = localeDirection(locale);
+	}, [locale]);
 }

@@ -1,19 +1,15 @@
-import { neonConfig, Pool } from "@neondatabase/serverless";
-import { drizzle, type NeonDatabase } from "drizzle-orm/neon-serverless";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { schema } from "./schema";
+import { withPg, type AppDatabase } from "./client";
 
-export type TxDatabase = NeonDatabase<typeof schema>;
+export type TxDatabase = AppDatabase;
 
 export async function withBookingTransaction<T>(
 	databaseUrl: string,
 	work: (tx: TxDatabase) => Promise<T>,
 ): Promise<T> {
-	neonConfig.webSocketConstructor = WebSocket;
-	const pool = new Pool({ connectionString: databaseUrl });
-	try {
-		const db = drizzle(pool, { schema });
-		return await db.transaction(async (tx) => work(tx as unknown as TxDatabase));
-	} finally {
-		await pool.end();
-	}
+	return withPg(databaseUrl, async (client) => {
+		const db = drizzle(client, { schema });
+		return db.transaction(async (tx) => work(tx as unknown as TxDatabase));
+	});
 }

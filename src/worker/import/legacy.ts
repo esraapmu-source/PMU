@@ -1,4 +1,4 @@
-import { neonConfig, Pool } from "@neondatabase/serverless";
+import { withPg } from "../db/client";
 import { sha256Hex } from "../crypto/tokens";
 import { egpToPiasters } from "../../shared/catalog";
 
@@ -43,9 +43,7 @@ export async function previewBatch(input: {
 	userId?: string;
 	rows: MappedImportRow[];
 }): Promise<{ batchId: string; duplicates: number; errors: number }> {
-	neonConfig.webSocketConstructor = WebSocket;
-	const pool = new Pool({ connectionString: input.databaseUrl });
-	const client = await pool.connect();
+	return withPg(input.databaseUrl, async (client) => {
 	try {
 		await client.query("BEGIN");
 		const batch = await client.query(
@@ -91,10 +89,8 @@ export async function previewBatch(input: {
 	} catch (error) {
 		await client.query("ROLLBACK");
 		throw error;
-	} finally {
-		client.release();
-		await pool.end();
 	}
+	});
 }
 
 export async function applyBatch(input: {
@@ -103,9 +99,7 @@ export async function applyBatch(input: {
 	offset?: number;
 	limit?: number;
 }): Promise<{ applied: number; skipped: number; done: boolean }> {
-	neonConfig.webSocketConstructor = WebSocket;
-	const pool = new Pool({ connectionString: input.databaseUrl });
-	const client = await pool.connect();
+	return withPg(input.databaseUrl, async (client) => {
 	const offset = input.offset ?? 0;
 	const limit = input.limit ?? 50;
 	try {
@@ -223,16 +217,12 @@ export async function applyBatch(input: {
 	} catch (error) {
 		await client.query("ROLLBACK");
 		throw error;
-	} finally {
-		client.release();
-		await pool.end();
 	}
+	});
 }
 
 export async function rollbackBatch(databaseUrl: string, batchId: string): Promise<void> {
-	neonConfig.webSocketConstructor = WebSocket;
-	const pool = new Pool({ connectionString: databaseUrl });
-	const client = await pool.connect();
+	return withPg(databaseUrl, async (client) => {
 	try {
 		await client.query("BEGIN");
 		await client.query(
@@ -270,8 +260,6 @@ export async function rollbackBatch(databaseUrl: string, batchId: string): Promi
 	} catch (error) {
 		await client.query("ROLLBACK");
 		throw error;
-	} finally {
-		client.release();
-		await pool.end();
 	}
+	});
 }

@@ -1,9 +1,7 @@
 import { Hono } from "hono";
 import { eq } from "drizzle-orm";
 import { requireOwner, type AuthVariables } from "../auth/middleware";
-import { createHttpDb } from "../db/client";
 import { serviceCategories, services } from "../db/schema";
-import { readBinding } from "../bindings";
 import { adminOpsRoutes } from "./admin-ops";
 
 export const adminRoutes = new Hono<{
@@ -25,11 +23,7 @@ export const adminRoutes = new Hono<{
 		});
 	})
 	.get("/services", async (c) => {
-		const databaseUrl = readBinding(c.env, "DATABASE_URL");
-		if (!databaseUrl) {
-			return c.json({ error: "database_not_configured" }, 503);
-		}
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const rows = await db
 			.select({
 				id: services.id,

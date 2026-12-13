@@ -13,7 +13,7 @@ function CmsEditor() {
 	const { getToken } = useAuth();
 	const queryClient = useQueryClient();
 	const [slug, setSlug] = useState<(typeof PUBLIC_PAGE_SLUGS)[number]>("home");
-	const [locale, setLocale] = useState<"ar" | "en">("ar");
+	const [locale, setLocale] = useState<"ar" | "en">("en");
 	const [title, setTitle] = useState("");
 	const [body, setBody] = useState("");
 	const [excerpt, setExcerpt] = useState("");
@@ -80,7 +80,17 @@ function CmsEditor() {
 		input.click();
 	};
 
-	const current = siteQuery.data?.draft ?? draft;
+	const current: SiteDocument = {
+		...(siteQuery.data?.draft ?? draft),
+		location: {
+			...DEFAULT_SITE.location,
+			...(siteQuery.data?.draft ?? draft).location,
+		},
+		social: {
+			...DEFAULT_SITE.social,
+			...(siteQuery.data?.draft ?? draft).social,
+		},
+	};
 
 	return (
 		<section className="space-y-8">
@@ -129,6 +139,19 @@ function CmsEditor() {
 					/>
 				</label>
 				<label className="text-sm">
+					Facebook
+					<input
+						className="mt-1 w-full rounded-xl border border-nude px-3 py-2"
+						defaultValue={current.social.facebook}
+						onBlur={(event) =>
+							setDraft({
+								...current,
+								social: { ...current.social, facebook: event.target.value },
+							})
+						}
+					/>
+				</label>
+				<label className="text-sm">
 					WhatsApp
 					<input
 						className="mt-1 w-full rounded-xl border border-nude px-3 py-2"
@@ -137,6 +160,45 @@ function CmsEditor() {
 							setDraft({
 								...current,
 								social: { ...current.social, whatsappE164: event.target.value },
+							})
+						}
+					/>
+				</label>
+				<label className="text-sm sm:col-span-2">
+					Address (AR)
+					<input
+						className="mt-1 w-full rounded-xl border border-nude px-3 py-2"
+						defaultValue={current.location.addressAr}
+						onBlur={(event) =>
+							setDraft({
+								...current,
+								location: { ...current.location, addressAr: event.target.value },
+							})
+						}
+					/>
+				</label>
+				<label className="text-sm sm:col-span-2">
+					Address (EN)
+					<input
+						className="mt-1 w-full rounded-xl border border-nude px-3 py-2"
+						defaultValue={current.location.addressEn}
+						onBlur={(event) =>
+							setDraft({
+								...current,
+								location: { ...current.location, addressEn: event.target.value },
+							})
+						}
+					/>
+				</label>
+				<label className="text-sm sm:col-span-2">
+					Maps URL
+					<input
+						className="mt-1 w-full rounded-xl border border-nude px-3 py-2"
+						defaultValue={current.location.mapsUrl}
+						onBlur={(event) =>
+							setDraft({
+								...current,
+								location: { ...current.location, mapsUrl: event.target.value },
 							})
 						}
 					/>
@@ -189,8 +251,8 @@ function CmsEditor() {
 						onChange={(event) => setLocale(event.target.value as "ar" | "en")}
 						className="rounded-xl border border-nude px-3 py-2"
 					>
-						<option value="ar">ar</option>
 						<option value="en">en</option>
+						<option value="ar">ar</option>
 					</select>
 					<select
 						value={status}

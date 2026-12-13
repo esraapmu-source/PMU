@@ -20,6 +20,14 @@ function readDevVars() {
 
 const devVars = readDevVars();
 const testDatabaseUrl = devVars.DATABASE_URL_TEST ?? "";
+const hyperdriveLocal =
+	devVars.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE ??
+	testDatabaseUrl ??
+	devVars.DATABASE_URL ??
+	"postgres://unused:unused@127.0.0.1:5432/unused";
+if (!process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE) {
+	process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = hyperdriveLocal;
+}
 
 export default defineConfig({
 	plugins: [

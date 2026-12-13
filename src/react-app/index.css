@@ -2,17 +2,48 @@
 @import "tw-animate-css";
 
 @theme {
-	--color-ivory: #f8f3ed;
-	--color-nude: #e2c9bc;
-	--color-rose-brown: #b88c7d;
-	--color-champagne: #c4a16a;
-	--color-deep-brown: #35272d;
+	--color-ivory: #faf7f5;
+	--color-nude: #e8d9cf;
+	--color-rose-brown: #c4a094;
+	--color-champagne: #d0b89a;
+	--color-deep-brown: #3a2f2c;
 	--font-serif: "Cormorant Garamond", "Noto Naskh Arabic", serif;
 	--font-sans: "IBM Plex Sans Arabic", "Source Sans 3", system-ui, sans-serif;
+	--font-hand: "Aref Ruqaa", "Noto Naskh Arabic", serif;
+}
+
+@utility font-hand {
+	font-family: var(--font-hand);
 }
 
 html {
 	scroll-behavior: smooth;
+}
+
+img {
+	max-width: 100%;
+}
+
+a,
+button {
+	-webkit-tap-highlight-color: transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	main {
+		animation: rise 480ms ease-out;
+	}
+}
+
+@keyframes rise {
+	from {
+		opacity: 0;
+		transform: translateY(10px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
 }
 
 body {
@@ -23,11 +54,84 @@ body {
 	font-family: var(--font-sans);
 }
 
+.studio-marble {
+	background:
+		radial-gradient(ellipse 70% 55% at 12% 8%, rgba(255, 244, 238, 0.9), transparent 58%),
+		radial-gradient(ellipse 55% 50% at 88% 18%, rgba(232, 217, 207, 0.5), transparent 52%),
+		radial-gradient(ellipse 60% 45% at 70% 92%, rgba(208, 184, 154, 0.18), transparent 55%),
+		linear-gradient(155deg, #faf6f2 0%, #faf7f5 42%, #f0e6de 100%);
+}
+
+.studio-marble-veins {
+	opacity: 0.35;
+	background-image:
+		linear-gradient(
+			115deg,
+			transparent 0%,
+			transparent 42%,
+			rgba(184, 140, 125, 0.12) 46%,
+			transparent 50%,
+			transparent 100%
+		),
+		linear-gradient(
+			-25deg,
+			transparent 0%,
+			transparent 55%,
+			rgba(196, 161, 106, 0.1) 58%,
+			transparent 62%
+		),
+		linear-gradient(
+			70deg,
+			transparent 0%,
+			transparent 30%,
+			rgba(255, 255, 255, 0.35) 33%,
+			transparent 36%
+		);
+}
+
 h1,
 h2,
 h3 {
 	font-family: var(--font-serif);
 	font-weight: 500;
+}
+
+.studio-guestbook {
+	background:
+		radial-gradient(ellipse 55% 45% at 8% 12%, rgba(255, 245, 240, 0.85), transparent 58%),
+		radial-gradient(ellipse 50% 40% at 92% 20%, rgba(232, 217, 207, 0.4), transparent 55%),
+		radial-gradient(ellipse 60% 50% at 50% 100%, rgba(208, 184, 154, 0.14), transparent 60%),
+		linear-gradient(165deg, #fbf8f5 0%, #f7f1ec 48%, #efe6df 100%);
+}
+
+.studio-guestbook-wash {
+	opacity: 0.4;
+	background-image:
+		linear-gradient(
+			108deg,
+			transparent 0%,
+			transparent 44%,
+			rgba(184, 140, 125, 0.08) 48%,
+			transparent 52%
+		),
+		linear-gradient(
+			-18deg,
+			transparent 0%,
+			transparent 60%,
+			rgba(196, 161, 106, 0.08) 64%,
+			transparent 68%
+		);
+}
+
+.studio-guestbook-page {
+	background-color: #fbf7f1;
+	background-image:
+		repeating-linear-gradient(
+			transparent,
+			transparent 1.75rem,
+			rgba(184, 140, 125, 0.14) 1.75rem,
+			rgba(184, 140, 125, 0.14) calc(1.75rem + 1px)
+		);
 }
 
 @media (prefers-reduced-motion: reduce) {

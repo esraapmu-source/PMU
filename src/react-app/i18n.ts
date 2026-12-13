@@ -12,14 +12,16 @@ void i18n
 			ar: { translation: ar },
 			en: { translation: en },
 		},
-		lng: "ar",
-		fallbackLng: "ar",
-		supportedLngs: ["ar", "en"],
+		lng: "en",
+		fallbackLng: "en",
+		supportedLngs: ["en", "ar"],
 		interpolation: { escapeValue: false },
 		detection: {
-			order: ["localStorage", "querystring"],
-			caches: ["localStorage"],
+			order: ["querystring", "cookie", "localStorage"],
+			caches: ["localStorage", "cookie"],
 			lookupLocalStorage: "esraa-pmu-lang",
+			lookupCookie: "esraa-pmu-lang",
+			lookupQuerystring: "lang",
 		},
 	});
 

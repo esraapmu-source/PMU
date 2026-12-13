@@ -7,9 +7,9 @@
 		"home": "Home",
 		"services": "Services",
 		"gallery": "Gallery",
-		"about": "About",
-		"book": "Book",
-		"reviews": "Reviews",
+		"about": "About the practitioner",
+		"book": "Book an appointment",
+		"reviews": "Customers feedback",
 		"faq": "FAQ",
 		"contact": "Contact",
 		"privacy": "Privacy",
@@ -20,94 +20,119 @@
 		"search": "Search"
 	},
 	"home": {
-		"eyebrow": "Permanent makeup · Cairo",
+		"eyebrow": "Semi-permanent makeup",
 		"headline": "Beauty. Precision. Confidence.",
-		"lead": "A calm, mobile-first studio platform for booking, Beauty Passport records, and follow-up care — without fabricated stories or stock treatment photos.",
+		"lead": "Beauty that still looks like you: hair-stroke brows, soft shading, and a lip blush in your own colour. Precision in the mapping and in every stroke. Confidence you leave the studio wearing. A pioneering journey since 2018 — among the earliest voices to elevate this craft with artistry, integrity, and a standard that continues to inspire.",
 		"ctaBook": "Start booking",
 		"ctaServices": "Explore services",
-		"note": "Approved marketing photography only. Testimonials appear after owner approval."
+		"ctaGallery": "See the work",
+		"work": "Perfect results",
+		"note": "The photos above are real studio results, published only with marketing consent. We do not show made-up results."
 	},
 	"services": {
 		"title": "Services",
-		"intro": "Prices are in EGP. Public booking stays off until the practitioner configures duration and preparation for each service.",
-		"bookingClosed": "Booking not enabled yet",
+		"intro": "Prices are in Egyptian pounds (EGP). Public booking stays closed until the studio owner sets the duration and preparation for each service.",
+		"bookingClosed": "Booking is not enabled yet",
 		"price": "{{amount}} EGP",
 		"catalog": {
 			"microblading": "Microblading",
-			"microblading-retouch": "Microblading Retouch",
+			"microblading-retouch": "Microblading retouch",
 			"microshading": "Microshading",
-			"microshading-retouch": "Microshading Retouch",
+			"microshading-retouch": "Microshading retouch",
 			"correction": "Correction",
-			"correction-retouch": "Correction Retouch",
-			"removal-light": "Tattoo Removal Solution Light",
-			"removal-medium": "Tattoo Removal Solution Medium",
-			"removal-high": "Tattoo Removal Solution High",
-			"lip-blush": "Lip Blush"
+			"correction-retouch": "Correction retouch",
+			"removal-light": "Light removal",
+			"removal-medium": "Medium removal",
+			"removal-high": "Intense or stubborn-colour removal",
+			"lip-blush": "Lip blush"
+		}
+	},
+	"videos": {
+		"eyebrow": "Frequently asked",
+		"title": "Common questions about brows & lips",
+		"lead": "Israa Maher answers the questions clients ask most often before booking — clear guidance on microblading for brows and lip blush.",
+		"topic": {
+			"brows": "Brows",
+			"lips": "Lips"
 		}
 	},
 	"gallery": {
-		"title": "Before & after",
-		"empty": "No owner-approved marketing photographs yet."
+		"eyebrow": "Portfolio",
+		"title": "Our precious clients",
+		"empty": "Brows and lips from the studio — real work, published with marketing consent.",
+		"brows": "Brows",
+		"browsLead": "Before & after and finished brow work — hair-stroke, shading, and correction.",
+		"lips": "Lips",
+		"lipsLead": "Before & after lip blush — colour, shape, and a soft natural finish.",
+		"beforeAfter": "Before & after",
+		"perfectResults": "Perfect results",
+		"close": "Close",
+		"lightbox": "View the work"
 	},
 	"about": {
 		"title": "About the practitioner",
-		"body": "Biography copy will come from the CMS. This is a structural page only."
+		"body": "Israa Maher — Let's Glow. Semi-permanent makeup (brows and lips) in Tanta. This page does not make medical claims."
 	},
 	"book": {
 		"title": "Booking",
-		"body": "Choose a service, date, and time. Availability is confirmed on the server.",
+		"body": "Choose the service, date, and time. Availability is confirmed on the server.",
 		"egp": "EGP",
 		"date": "Date",
-		"next": "Continue",
-		"noSlots": "No open times on this date.",
-		"name": "Full name",
+		"next": "Next",
+		"noSlots": "No times available on this day.",
+		"name": "Name",
 		"phone": "Phone",
 		"email": "Email (optional)",
-		"consentTreatment": "I consent to treatment discussion and studio contact.",
+		"consentTreatment": "I agree to be contacted about treatment.",
 		"consentPolicy": "I accept the booking policy",
 		"confirm": "Confirm booking",
-		"keepRef": "Save this reference. The manage link uses a hashed token stored only as a hash.",
+		"keepRef": "Keep this reference number. The manage link uses a token that is stored as a hash only.",
 		"manage": "Manage appointment",
 		"reschedule": "Reschedule",
 		"cancel": "Cancel"
 	},
 	"reviews": {
-		"title": "Reviews",
-		"empty": "No approved reviews to display."
+		"eyebrow": "From our clients",
+		"title": "Customers feedback",
+		"lead": "Real messages and guestbook pages — kept exactly as they were written.",
+		"habit": "A studio habit since day one: write your opinion in the book, so it lasts forever.",
+		"ctaAll": "See all customers feedback",
+		"empty": "No feedback to display yet."
 	},
 	"faq": {
-		"title": "FAQ",
-		"empty": "Questions will be published from the CMS."
+		"title": "Frequently asked questions",
+		"empty": "Questions will be added from the content system."
 	},
 	"contact": {
 		"title": "Contact",
 		"email": "Email",
-		"whatsappSoon": "WhatsApp appears here after studio settings are saved."
+		"location": "Location",
+		"whatsappSoon": "WhatsApp will appear here after settings are saved."
 	},
 	"legal": {
 		"privacyTitle": "Privacy policy",
 		"privacyBody": "Legal draft — review before launch. Real client data is not used in development.",
 		"bookingTitle": "Booking policy",
-		"bookingBody": "Appointments default to manual approval. Studio-specific rules will be added before booking is enabled."
+		"bookingBody": "Bookings require manual approval by default. Studio details will be added before booking is turned on."
 	},
 	"manage": {
 		"title": "Manage booking",
-		"body": "Guests will use a secure token link. Public availability never exposes private appointment details."
+		"body": "Access is through a secure link. Appointment details are not shown to the public."
 	},
 	"admin": {
 		"title": "Studio admin",
-		"subtitle": "Responsive shell — Clerk Google sign-in is wired after secrets are present.",
-		"signInHint": "Owner access is granted only from a provisioned Clerk user ID, never from a typed email or UI role.",
-		"clerkMissing": "Clerk keys are not configured. Admin APIs stay locked.",
-		"registrationDisabled": "Public admin registration is disabled. Sign in with the owner Google account only.",
+		"subtitle": "Mobile-first interface — full authentication comes in a later phase.",
+		"signInHint": "Admin access is granted only from the provisioned Clerk user ID, not from an email typed in the interface.",
+		"clerkMissing": "Clerk keys are not configured. Admin screens stay locked.",
+		"registrationDisabled": "Public admin registration is disabled. Sign in with the owner account only.",
 		"checkingAccess": "Checking owner access…",
-		"accessDenied": "Access denied",
+		"accessDenied": "Not authorised",
 		"accessDeniedBody": "This Clerk account is not the provisioned owner.",
 		"overview": "Overview",
 		"calendar": "Calendar",
 		"appointments": "Appointments",
 		"passport": "Beauty Passport",
-		"customers": "Customers",
+		"customers": "Clients",
 		"plans": "Treatment plans",
 		"sessions": "Sessions",
 		"photos": "Photo gallery",
@@ -121,20 +146,20 @@
 		"reports": "Reports",
 		"inventory": "Inventory",
 		"notifications": "Notifications",
-		"import": "Import center",
-		"cms": "Website CMS",
-		"storage": "Storage usage",
+		"import": "Import centre",
+		"cms": "Website content",
+		"storage": "Storage",
 		"audit": "Audit log",
 		"settings": "Settings",
-		"backup": "Backup & recovery",
-		"placeholder": "This screen is a focused operational view. Unused admin sections stay listed for navigation.",
-		"searchCustomers": "Search name, phone, or email",
+		"backup": "Backup and restore",
+		"placeholder": "A focused operations screen. Unused sections stay in the menu.",
+		"searchCustomers": "Search by name, phone, or email",
 		"quickCreate": "Quick create",
-		"importHelp": "Parse CSV on this device in chunks. The server re-validates every row and never duplicates an import fingerprint. Historical prices are stored on the appointment, not overwritten on the catalog.",
-		"noAccountingProfit": "Dashboards report cash surplus, not accounting net profit.",
+		"importHelp": "The file is parsed on this device in batches. The server re-checks every row and never repeats an import fingerprint. Historical prices are stored on the appointment.",
+		"noAccountingProfit": "Reports show operating cash surplus, not accounting net profit.",
 		"health": "System health",
-		"cmsHelp": "Draft, preview, then publish. Private customer files never use the public CDN.",
-		"cmsLocked": "Connect Clerk to edit and publish live content. Search engines still receive the default published copy from the Worker.",
+		"cmsHelp": "Draft, then preview, then publish. Private client files are never shown on a public CDN.",
+		"cmsLocked": "Connect Clerk to edit published content. Search engines still receive the default published copy from the Worker.",
 		"brandAr": "Arabic name",
 		"brandEn": "English name",
 		"uploadLogo": "Upload logo",
@@ -146,8 +171,8 @@
 	},
 	"health": {
 		"loading": "Checking…",
-		"error": "Health API unreachable.",
-		"ok": "Worker healthy"
+		"error": "Could not reach the health API.",
+		"ok": "Worker is healthy"
 	},
 	"footer": {
 		"rights": "Esraa PMU Studio"

@@ -1,31 +1,33 @@
 import { env } from "cloudflare:test";
 import { createClerkClient } from "@clerk/backend";
 import { clerkMiddleware } from "@clerk/hono";
-import { neon } from "@neondatabase/serverless";
-import { drizzle } from "drizzle-orm/neon-http";
+import { Client } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { readBinding } from "../src/worker/bindings";
+import { connectionStringFromEnv, withPg } from "../src/worker/db/client";
 import { services } from "../src/worker/db/schema";
 
-describe("Neon + Drizzle Workers compatibility", () => {
-	it("loads the Cloudflare-compatible serverless driver and Drizzle schema", () => {
-		expect(typeof neon).toBe("function");
+describe("Hyperdrive + Drizzle Workers compatibility", () => {
+	it("loads node-postgres and the Drizzle schema", () => {
+		expect(typeof Client).toBe("function");
 		expect(services).toBeDefined();
 		expect(services.id.name).toBe("id");
 	});
 
-	it("runs SELECT 1 when DATABASE_URL is configured", async () => {
-		const databaseUrl = readBinding(env, "DATABASE_URL");
+	it("runs SELECT 1 when a database URL or Hyperdrive binding is configured", async () => {
+		const databaseUrl = connectionStringFromEnv(env) ?? readBinding(env, "DATABASE_URL_TEST");
 		if (!databaseUrl) {
 			return;
 		}
 
-		const client = neon(databaseUrl);
-		const db = drizzle(client);
-		const rows = await db.execute(sql`select 1 as ok`);
-		const first = Array.isArray(rows) ? rows[0] : rows.rows[0];
-		expect(first).toBeTruthy();
+		await withPg(databaseUrl, async (client) => {
+			const db = drizzle(client);
+			const rows = await db.execute(sql`select 1 as ok`);
+			const first = Array.isArray(rows) ? rows[0] : rows.rows[0];
+			expect(first).toBeTruthy();
+		});
 	});
 });
 

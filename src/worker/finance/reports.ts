@@ -1,4 +1,4 @@
-import { neon } from "@neondatabase/serverless";
+import { withPg } from "../db/client";
 import { asRows } from "./rows";
 import {
 	averageSpend,
@@ -20,7 +20,7 @@ export async function studioReport(
 	from: string,
 	to: string,
 ) {
-	const sql = neon(databaseUrl);
+	return withPg(databaseUrl, async (sql) => {
 	const payments = (await sql.query(
 		`select amount_piasters as "amountPiasters", status, source, collected_on as "collectedOn", recognized_on as "recognizedOn"
 		 from payments
@@ -153,4 +153,5 @@ export async function studioReport(
 			"Net operating cash surplus is not accounting net profit.",
 		],
 	};
+	});
 }

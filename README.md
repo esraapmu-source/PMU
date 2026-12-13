@@ -2,7 +2,7 @@
 
 **جمال. دقة. ثقة. / Beauty. Precision. Confidence.**
 
-Production-bound studio platform for a single PMU practitioner in Cairo (EGP, `Africa/Cairo`, Arabic-first). Phase 10 prepares a **private** GitHub repository and split development/production Workers. Production deploy stays off until Esraa approves.
+Production-bound studio platform for a single PMU practitioner in Tanta (EGP, `Africa/Cairo` timezone, Arabic-first). Phase 10 prepares a **private** GitHub repository and split development/production Workers. Production deploy stays off until Esraa approves.
 
 Owner: `Esraapmu@gmail.com`
 

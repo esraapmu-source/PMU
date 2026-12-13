@@ -1,4 +1,4 @@
-export function readBinding(env: Env, key: string): string | undefined {
+export function readBinding(env: object, key: string): string | undefined {
 	const value = Reflect.get(env, key);
 	return typeof value === "string" && value.length > 0 ? value : undefined;
 }

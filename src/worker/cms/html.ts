@@ -1,7 +1,16 @@
 import {
+	galleryByArea,
+	homePerfectResults,
+	OWNER_GALLERY,
+	OWNER_LOGO_SRC,
+} from "../../shared/gallery";
+import { featuredReviews, OWNER_REVIEWS } from "../../shared/reviews";
+import { OWNER_VIDEOS } from "../../shared/videos";
+import {
 	CATALOG_FOR_SEO,
 	DEFAULT_PAGES,
 	DEFAULT_SITE,
+	HOME_HERO,
 	type PublicPageSlug,
 	type SiteDocument,
 } from "../../shared/site";
@@ -25,7 +34,7 @@ export type SiteSnapshot = {
 	locale: "ar" | "en";
 };
 
-export function defaultSnapshot(locale: "ar" | "en" = "ar"): SiteSnapshot {
+export function defaultSnapshot(locale: "ar" | "en" = "en"): SiteSnapshot {
 	const pages: SiteSnapshot["pages"] = {};
 	for (const [slug, page] of Object.entries(DEFAULT_PAGES)) {
 		pages[slug] =
@@ -42,8 +51,8 @@ export function defaultSnapshot(locale: "ar" | "en" = "ar"): SiteSnapshot {
 			descriptionEn: "",
 			imageKey: null,
 		})),
-		galleryCount: 0,
-		reviewCount: 0,
+		galleryCount: OWNER_GALLERY.length,
+		reviewCount: OWNER_REVIEWS.length,
 		locale,
 	};
 }
@@ -100,11 +109,7 @@ export function renderMainHtml(snapshot: SiteSnapshot, pathname: string, query =
 		snapshot.locale === "en"
 			? snapshot.site.branding.nameEn
 			: snapshot.site.branding.nameAr;
-	const tagline =
-		snapshot.locale === "en"
-			? snapshot.site.branding.taglineEn
-			: snapshot.site.branding.taglineAr;
-	const logo = publicUrl(snapshot.site.branding.logoKey);
+	const logo = publicUrl(snapshot.site.branding.logoKey) || OWNER_LOGO_SRC;
 	const banner = publicUrl(snapshot.site.banner.imageKey);
 
 	if (pathname === "/search" || query.startsWith("q=")) {
@@ -161,13 +166,67 @@ export function renderMainHtml(snapshot: SiteSnapshot, pathname: string, query =
 	};
 
 	if (parsed.slug === "home") {
+		const work = homePerfectResults()
+			.map(
+				(item) =>
+					`<figure><img src="${escapeHtml(item.src)}" alt="${escapeHtml(
+						snapshot.locale === "en" ? item.altEn : item.altAr,
+					)}" /></figure>`,
+			)
+			.join("");
 		return `<article>
 			${logo ? `<img alt="${escapeHtml(brand)}" src="${escapeHtml(logo)}" />` : ""}
-			<p>${escapeHtml(tagline)}</p>
-			<h1>${escapeHtml(page.title)}</h1>
+			<h1>${escapeHtml(snapshot.locale === "en" ? HOME_HERO.titleEn : HOME_HERO.titleAr)}</h1>
 			${banner ? `<img alt="" src="${escapeHtml(banner)}" />` : ""}
-			${paragraphs(page.body)}
+			${paragraphs(snapshot.locale === "en" ? HOME_HERO.bodyEn : HOME_HERO.bodyAr)}
 			<p><a href="/book">${escapeHtml(snapshot.locale === "en" ? "Start booking" : "ابدئي الحجز")}</a></p>
+			<p><a href="/gallery">${escapeHtml(snapshot.locale === "en" ? "See the work" : "شاهدي الأعمال")}</a></p>
+			<section>
+				<h2>${escapeHtml(
+					snapshot.locale === "en"
+						? "Common questions about brows & lips"
+						: "أسئلة شائعة عن الحواجب والشفايف",
+				)}</h2>
+				<p>${escapeHtml(
+					snapshot.locale === "en"
+						? "Israa Maher answers the questions clients ask most often before booking."
+						: "إسراء ماهر تجيب عن الأسئلة التي تُطرح أكثر قبل الحجز.",
+				)}</p>
+				${OWNER_VIDEOS.map(
+					(video) =>
+						`<figure><video controls playsinline preload="metadata" src="${escapeHtml(video.src)}"></video><figcaption>${escapeHtml(
+							snapshot.locale === "en" ? video.titleEn : video.titleAr,
+						)} — ${escapeHtml(
+							snapshot.locale === "en" ? video.captionEn : video.captionAr,
+						)}</figcaption></figure>`,
+				).join("")}
+			</section>
+			<section>
+				<h2>${escapeHtml(snapshot.locale === "en" ? "Perfect results" : "نتائج مثالية")}</h2>
+				<div>${work}</div>
+				<p>${escapeHtml(snapshot.locale === "en" ? HOME_HERO.noteEn : HOME_HERO.noteAr)}</p>
+			</section>
+			<section>
+				<h2>${escapeHtml(
+					snapshot.locale === "en" ? "Customers feedback" : "آراء العميلات",
+				)}</h2>
+				<p>${escapeHtml(
+					snapshot.locale === "en"
+						? "A studio habit since day one: write your opinion in the book, so it lasts forever."
+						: "عادة الاستوديو منذ البداية: اكتبي رأيك في الدفتر ليبقى للأبد.",
+				)}</p>
+				${featuredReviews(6)
+					.map(
+						(review) =>
+							`<figure><img src="${escapeHtml(review.src)}" alt="" /></figure>`,
+					)
+					.join("")}
+				<p><a href="/reviews">${escapeHtml(
+					snapshot.locale === "en"
+						? "See all customers feedback"
+						: "شاهدي كل آراء العميلات",
+				)}</a></p>
+			</section>
 			<section>
 				<h2>${escapeHtml(snapshot.locale === "en" ? "Services" : "الخدمات")}</h2>
 				<ul>${snapshot.services
@@ -182,12 +241,45 @@ export function renderMainHtml(snapshot: SiteSnapshot, pathname: string, query =
 		</article>`;
 	}
 
-	if (parsed.slug === "gallery" && snapshot.galleryCount === 0) {
-		return `<article><h1>${escapeHtml(page.title)}</h1>${paragraphs(page.body)}</article>`;
+	if (parsed.slug === "gallery") {
+		const figureList = (area: "brows" | "lips") =>
+			galleryByArea(area)
+				.map(
+					(item) =>
+						`<figure><img src="${escapeHtml(item.src)}" alt="${escapeHtml(
+							snapshot.locale === "en" ? item.altEn : item.altAr,
+						)}" width="800" height="1000" /></figure>`,
+				)
+				.join("");
+		return `<article>
+			<h1>${escapeHtml(page.title)}</h1>
+			${paragraphs(page.body)}
+			<section>
+				<h2>${escapeHtml(snapshot.locale === "en" ? "Brows" : "الحواجب")}</h2>
+				<div>${figureList("brows")}</div>
+			</section>
+			<section>
+				<h2>${escapeHtml(snapshot.locale === "en" ? "Lips" : "الشفايف")}</h2>
+				<div>${figureList("lips")}</div>
+			</section>
+		</article>`;
 	}
 
-	if (parsed.slug === "reviews" && snapshot.reviewCount === 0) {
-		return `<article><h1>${escapeHtml(page.title)}</h1>${paragraphs(page.body)}</article>`;
+	if (parsed.slug === "reviews") {
+		const figures = OWNER_REVIEWS.map(
+			(review) =>
+				`<figure><img src="${escapeHtml(review.src)}" alt="" /></figure>`,
+		).join("");
+		return `<article>
+			<h1>${escapeHtml(page.title)}</h1>
+			${paragraphs(page.body)}
+			<p>${escapeHtml(
+				snapshot.locale === "en"
+					? "A studio habit since day one: write your opinion in the book, so it lasts forever."
+					: "عادة الاستوديو منذ البداية: اكتبي رأيك في الدفتر ليبقى للأبد.",
+			)}</p>
+			<div>${figures}</div>
+		</article>`;
 	}
 
 	return `<article>
@@ -244,7 +336,7 @@ export function renderDocument(snapshot: SiteSnapshot, pathname: string, query =
 		name: brand,
 		description,
 		url: urlPath,
-		address: { "@type": "PostalAddress", addressLocality: "Cairo", addressCountry: "EG" },
+		address: { "@type": "PostalAddress", addressLocality: "Tanta", addressCountry: "EG" },
 	};
 	const main = renderMainHtml(snapshot, pathname, query);
 	return `<!doctype html>
@@ -266,7 +358,10 @@ ${ogImage ? `<meta property="og:image" content="${escapeHtml(ogImage)}" />` : ""
 body{margin:0;background:var(--ivory);color:var(--ink);font-family:"IBM Plex Sans Arabic",system-ui,sans-serif;}
 h1,h2{font-family:"Cormorant Garamond","Noto Naskh Arabic",serif;font-weight:500;}
 a{color:var(--ink);}
-main{max-width:56rem;margin:0 auto;padding:2rem 1rem;}
+main{max-width:56rem;margin:0 auto;padding:1.25rem 1rem 5rem;}
+img{max-width:100%;height:auto;background:transparent;}
+figure{margin:0 0 1rem;border-radius:1.25rem;overflow:hidden;}
+@media(min-width:640px){main{padding:2rem 1rem;}}
 </style>
 </head>
 <body>

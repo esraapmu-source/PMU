@@ -1,7 +1,6 @@
 import { and, eq, gte, lte, or } from "drizzle-orm";
-import { neonConfig, Pool } from "@neondatabase/serverless";
 import { generateSlots, slotKey } from "../../shared/slots";
-import { createHttpDb } from "../db/client";
+import { withDb, withPg } from "../db/client";
 import {
 	appointments,
 	availabilityRules,
@@ -12,8 +11,8 @@ import { publicRef, randomToken, sha256Hex } from "../crypto/tokens";
 import { enqueueNotification } from "../notify/outbox";
 
 export async function listBookableServices(databaseUrl: string) {
-	const db = createHttpDb(databaseUrl);
-	return db
+	return withDb(databaseUrl, (db) =>
+		db
 		.select({
 			id: services.id,
 			slug: services.slug,
@@ -25,7 +24,8 @@ export async function listBookableServices(databaseUrl: string) {
 			includedSessionCount: services.includedSessionCount,
 		})
 		.from(services)
-		.where(and(eq(services.bookingEnabled, true), eq(services.isActive, true)));
+		.where(and(eq(services.bookingEnabled, true), eq(services.isActive, true))),
+	);
 }
 
 export async function availableSlots(input: {
@@ -33,7 +33,7 @@ export async function availableSlots(input: {
 	serviceId: string;
 	dateIso: string;
 }): Promise<{ startsAt: string; endsAt: string }[]> {
-	const db = createHttpDb(input.databaseUrl);
+	return withDb(input.databaseUrl, async (db) => {
 	const [service] = await db
 		.select()
 		.from(services)
@@ -84,6 +84,7 @@ export async function availableSlots(input: {
 		startsAt: startsAt.toISOString(),
 		endsAt: new Date(startsAt.getTime() + service.durationMinutes! * 60_000).toISOString(),
 	}));
+	});
 }
 
 export type CreateBookingInput = {
@@ -110,9 +111,7 @@ export async function createBooking(input: CreateBookingInput): Promise<{
 		throw Object.assign(new Error("consent_required"), { code: "consent_required" });
 	}
 
-	neonConfig.webSocketConstructor = WebSocket;
-	const pool = new Pool({ connectionString: input.databaseUrl });
-	const client = await pool.connect();
+	return withPg(input.databaseUrl, async (client) => {
 	try {
 		await client.query("BEGIN");
 		const existing = await client.query(
@@ -250,10 +249,8 @@ export async function createBooking(input: CreateBookingInput): Promise<{
 			/* already closed */
 		}
 		throw error;
-	} finally {
-		client.release();
-		await pool.end();
 	}
+	});
 }
 
 export async function mutateBooking(input: {
@@ -262,9 +259,7 @@ export async function mutateBooking(input: {
 	action: "cancel" | "reschedule";
 	startsAt?: string;
 }): Promise<{ ok: true; status: string }> {
-	neonConfig.webSocketConstructor = WebSocket;
-	const pool = new Pool({ connectionString: input.databaseUrl });
-	const client = await pool.connect();
+	return withPg(input.databaseUrl, async (client) => {
 	try {
 		await client.query("BEGIN");
 		const hash = await sha256Hex(input.rawToken);
@@ -333,8 +328,6 @@ export async function mutateBooking(input: {
 			/* ignore */
 		}
 		throw error;
-	} finally {
-		client.release();
-		await pool.end();
 	}
+	});
 }

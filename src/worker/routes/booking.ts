@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { readBinding } from "../bindings";
 import { availableSlots, createBooking, listBookableServices, mutateBooking } from "../booking/engine";
+import { connectionStringFromEnv } from "../db/client";
 import { verifyTurnstile } from "../security/turnstile";
 import { WHATSAPP_TEMPLATES } from "../notify/outbox";
 
@@ -11,7 +11,7 @@ const bookingBody = z.object({
 	name: z.string().min(1).max(120),
 	phone: z.string().min(8).max(32),
 	email: z.string().email().optional(),
-	locale: z.enum(["ar", "en"]).default("ar"),
+	locale: z.enum(["ar", "en"]).default("en"),
 	consentTreatment: z.boolean(),
 	consentPolicy: z.boolean(),
 	turnstileToken: z.string().optional(),
@@ -20,13 +20,13 @@ const bookingBody = z.object({
 
 export const bookingRoutes = new Hono<{ Bindings: Env }>()
 	.get("/services", async (c) => {
-		const databaseUrl = readBinding(c.env, "DATABASE_URL");
+		const databaseUrl = connectionStringFromEnv(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
 		const services = await listBookableServices(databaseUrl);
 		return c.json({ services });
 	})
 	.get("/slots", async (c) => {
-		const databaseUrl = readBinding(c.env, "DATABASE_URL");
+		const databaseUrl = connectionStringFromEnv(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
 		const serviceId = c.req.query("serviceId");
 		const dateIso = c.req.query("date");
@@ -36,7 +36,7 @@ export const bookingRoutes = new Hono<{ Bindings: Env }>()
 	})
 	.get("/templates/whatsapp", (c) => c.json({ templates: WHATSAPP_TEMPLATES }))
 	.post("/", async (c) => {
-		const databaseUrl = readBinding(c.env, "DATABASE_URL");
+		const databaseUrl = connectionStringFromEnv(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
 		const parsed = bookingBody.safeParse(await c.req.json());
 		if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
@@ -58,7 +58,7 @@ export const bookingRoutes = new Hono<{ Bindings: Env }>()
 		}
 	})
 	.post("/manage", async (c) => {
-		const databaseUrl = readBinding(c.env, "DATABASE_URL");
+		const databaseUrl = connectionStringFromEnv(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
 		const body = z
 			.object({

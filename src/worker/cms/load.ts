@@ -4,8 +4,9 @@ import {
 	siteDocumentSchema,
 	type SiteDocument,
 } from "../../shared/site";
-import { readBinding } from "../bindings";
-import { createHttpDb } from "../db/client";
+import { connectionStringFromEnv, withDb } from "../db/client";
+import { OWNER_GALLERY } from "../../shared/gallery";
+import { OWNER_REVIEWS } from "../../shared/reviews";
 import { reviews, services, settings, websiteContent } from "../db/schema";
 import { defaultSnapshot, type SiteSnapshot } from "./html";
 
@@ -13,17 +14,35 @@ export async function loadSiteDocument(
 	env: Env,
 	which: "draft" | "published",
 ): Promise<SiteDocument> {
-	const url = readBinding(env, "DATABASE_URL");
+	const url = connectionStringFromEnv(env);
 	if (!url) return DEFAULT_SITE;
-	const db = createHttpDb(url);
-	const [row] = await db
-		.select()
-		.from(settings)
-		.where(eq(settings.key, which === "draft" ? "site.draft" : "site.published"))
-		.limit(1);
-	if (!row) return DEFAULT_SITE;
-	const parsed = siteDocumentSchema.safeParse(row.value);
-	return parsed.success ? parsed.data : DEFAULT_SITE;
+	return withDb(url, async (db) => {
+		const [row] = await db
+			.select()
+			.from(settings)
+			.where(eq(settings.key, which === "draft" ? "site.draft" : "site.published"))
+			.limit(1);
+		if (!row) return DEFAULT_SITE;
+		const parsed = siteDocumentSchema.safeParse(row.value);
+		if (!parsed.success) return DEFAULT_SITE;
+		return {
+			...parsed.data,
+			social: {
+				instagram: parsed.data.social.instagram || DEFAULT_SITE.social.instagram,
+				facebook: parsed.data.social.facebook || DEFAULT_SITE.social.facebook,
+				tiktok: parsed.data.social.tiktok || DEFAULT_SITE.social.tiktok,
+				whatsappE164:
+					parsed.data.social.whatsappE164 || DEFAULT_SITE.social.whatsappE164,
+			},
+			location: {
+				addressAr:
+					parsed.data.location?.addressAr || DEFAULT_SITE.location.addressAr,
+				addressEn:
+					parsed.data.location?.addressEn || DEFAULT_SITE.location.addressEn,
+				mapsUrl: parsed.data.location?.mapsUrl || DEFAULT_SITE.location.mapsUrl,
+			},
+		};
+	});
 }
 
 export async function loadSnapshot(
@@ -32,10 +51,10 @@ export async function loadSnapshot(
 	which: "draft" | "published" = "published",
 ): Promise<SiteSnapshot> {
 	const fallback = defaultSnapshot(locale);
-	const url = readBinding(env, "DATABASE_URL");
+	const url = connectionStringFromEnv(env);
 	if (!url) return fallback;
 	try {
-		const db = createHttpDb(url);
+		return await withDb(url, async (db) => {
 		const site = await loadSiteDocument(env, which);
 		const pagesRows = await db.select().from(websiteContent);
 		const pages = { ...fallback.pages };
@@ -72,10 +91,11 @@ export async function loadSnapshot(
 			site,
 			pages,
 			services: publicServices.length ? publicServices : fallback.services,
-			galleryCount: 0,
-			reviewCount: reviewRow ? 1 : 0,
+			galleryCount: OWNER_GALLERY.length,
+			reviewCount: Math.max(OWNER_REVIEWS.length, reviewRow ? 1 : 0),
 			locale,
 		};
+		});
 	} catch {
 		return fallback;
 	}

@@ -6,7 +6,6 @@ const PAID_OR_UNWANTED_KEYS = [
 	"containers",
 	"dispatch_namespaces",
 	"durable_objects",
-	"hyperdrive",
 	"queues",
 	"vectorize",
 	"workflows",
@@ -23,7 +22,16 @@ if (hits.length > 0) {
 }
 
 if (!json.r2_buckets || json.r2_buckets.length !== 2) {
-	console.error("Expected two free-tier R2 buckets: PUBLIC_ASSETS and PRIVATE_RECORDS.");
+	console.error("Expected two R2 buckets: R2_PUBLIC and R2_PRIVATE.");
+	process.exit(1);
+}
+const r2Bindings = json.r2_buckets.map((bucket) => bucket.binding).sort();
+if (r2Bindings.join(",") !== "R2_PRIVATE,R2_PUBLIC") {
+	console.error("R2 bindings must be R2_PUBLIC and R2_PRIVATE.");
+	process.exit(1);
+}
+if (!json.hyperdrive?.length) {
+	console.error("Hyperdrive binding HYPERDRIVE is required (Workers Paid).");
 	process.exit(1);
 }
 
@@ -44,5 +52,5 @@ if (development) {
 	}
 }
 
-console.log("Free-plan compatibility check passed (no paid Cloudflare products declared).");
+console.log("Wrangler compatibility check passed (Hyperdrive + two R2 buckets; EMAIL_ENABLED false).");
 console.log(`Worker name=${json.name} compatibility_date=${json.compatibility_date}`);

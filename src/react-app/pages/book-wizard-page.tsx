@@ -3,6 +3,9 @@ import { Link } from "react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { useAppLocale } from "@/hooks/use-app-locale";
+import { serviceImageSrc } from "../../shared/service-images";
+import { cn } from "@/lib/utils";
 
 type Service = {
 	id: string;
@@ -16,8 +19,8 @@ type Service = {
 type Slot = { startsAt: string; endsAt: string };
 
 export function BookWizardPage() {
-	const { t, i18n } = useTranslation();
-	const locale = i18n.resolvedLanguage === "en" ? "en" : "ar";
+	const { t } = useTranslation();
+	const locale = useAppLocale();
 	const [step, setStep] = useState(1);
 	const [serviceId, setServiceId] = useState("");
 	const [dateIso, setDateIso] = useState("");
@@ -108,25 +111,43 @@ export function BookWizardPage() {
 
 			{step === 1 ? (
 				<ul className="grid gap-3">
-					{(services.data?.services ?? []).map((service) => (
-						<li key={service.id}>
-							<button
-								type="button"
-								className="w-full rounded-2xl border border-nude bg-white/50 p-4 text-start"
-								onClick={() => {
-									setServiceId(service.id);
-									setStep(2);
-								}}
-							>
-								<p className="font-serif text-2xl">
-									{locale === "en" ? service.nameEn : service.nameAr}
-								</p>
-								<p className="text-sm text-deep-brown/70">
-									{(service.currentPricePiasters / 100).toFixed(0)} {t("book.egp")}
-								</p>
-							</button>
-						</li>
-					))}
+					{(services.data?.services ?? []).map((service) => {
+						const image = serviceImageSrc(service.slug);
+						return (
+							<li key={service.id}>
+								<button
+									type="button"
+									className={cn(
+										"flex w-full items-center gap-4 rounded-2xl border border-nude/70 bg-white/55 p-3 text-start transition hover:border-champagne/60",
+										serviceId === service.id && "border-champagne ring-1 ring-champagne/40",
+									)}
+									onClick={() => {
+										setServiceId(service.id);
+										setStep(2);
+									}}
+								>
+									{image ? (
+										<img
+											src={image}
+											alt=""
+											className="h-16 w-16 shrink-0 rounded-xl object-cover"
+											loading="lazy"
+										/>
+									) : (
+										<div className="h-16 w-16 shrink-0 rounded-xl bg-nude/40" />
+									)}
+									<span className="min-w-0">
+										<p className="font-serif text-xl sm:text-2xl">
+											{locale === "en" ? service.nameEn : service.nameAr}
+										</p>
+										<p className="text-sm text-deep-brown/65">
+											{(service.currentPricePiasters / 100).toFixed(0)} {t("book.egp")}
+										</p>
+									</span>
+								</button>
+							</li>
+						);
+					})}
 				</ul>
 			) : null}
 

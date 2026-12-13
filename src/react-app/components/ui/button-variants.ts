@@ -5,11 +5,11 @@ export const buttonVariants = cva(
 	{
 		variants: {
 			variant: {
-				default: "bg-deep-brown text-ivory hover:bg-deep-brown/90",
-				gold: "bg-champagne text-deep-brown hover:bg-champagne/90",
+				default: "bg-deep-brown text-ivory hover:bg-deep-brown/88",
+				gold: "bg-champagne/90 text-deep-brown hover:bg-champagne",
 				outline:
-					"border border-rose-brown/40 bg-transparent text-deep-brown hover:bg-nude/40",
-				ghost: "text-deep-brown hover:bg-nude/50",
+					"border border-nude bg-white/40 text-deep-brown hover:bg-nude/35",
+				ghost: "text-deep-brown hover:bg-nude/40",
 			},
 			size: {
 				default: "h-11 px-5",

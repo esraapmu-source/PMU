@@ -8,7 +8,7 @@
 
 ## What this release contains (code complete, accounts pending)
 
-- Arabic-first public site and guest booking wizard (EGP, Africa/Cairo).
+- Arabic-first public site and guest booking wizard (EGP, Tanta, Africa/Cairo timezone).
 - Owner admin: calendar, Beauty Passport, treatments, money, import, CMS, usage.
 - Cloudflare Workers + Neon + Clerk + R2. Resend wired but **disabled**.
 - Lip Blush catalog: 2000 EGP package, two included sessions; second session is not an extra package sale.

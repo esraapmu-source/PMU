@@ -2,8 +2,6 @@ import { Hono } from "hono";
 import { and, desc, eq, gte, ilike, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AuthVariables } from "../auth/middleware";
-import { readBinding } from "../bindings";
-import { createHttpDb } from "../db/client";
 import {
 	appointments,
 	availabilityRules,
@@ -31,8 +29,10 @@ import { privateRecords } from "../media/r2";
 import { processNotificationQueue, WHATSAPP_TEMPLATES } from "../notify/outbox";
 import { redeemSession } from "../treatments/entitlements";
 
+import { connectionStringFromEnv } from "../db/client";
+
 function dbUrl(env: Env) {
-	return readBinding(env, "DATABASE_URL");
+	return connectionStringFromEnv(env);
 }
 
 const uuid = z.string().uuid();
@@ -44,7 +44,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		const from = c.req.query("from") ?? new Date().toISOString().slice(0, 10);
 		const to = c.req.query("to") ?? from;
 		const view = c.req.query("view") ?? "day";
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const rows = await db
 			.select({
 				id: appointments.id,
@@ -83,7 +83,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				]),
 			})
 			.parse(await c.req.json());
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		await db
 			.update(appointments)
 			.set({ status: body.status, updatedAt: new Date() })
@@ -93,7 +93,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 	.get("/availability", async (c) => {
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const rules = await db.select().from(availabilityRules);
 		const blocked = await db.select().from(blockedDates);
 		return c.json({ rules, blocked });
@@ -108,7 +108,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				endLocal: z.string(),
 			})
 			.parse(await c.req.json());
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		await db.insert(availabilityRules).values(body).onConflictDoNothing();
 		return c.json({ ok: true }, 201);
 	})
@@ -118,7 +118,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		const body = z
 			.object({ startsOn: z.string(), endsOn: z.string(), reason: z.string().optional() })
 			.parse(await c.req.json());
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		await db.insert(blockedDates).values(body);
 		return c.json({ ok: true }, 201);
 	})
@@ -126,7 +126,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
 		const q = c.req.query("q")?.trim() ?? "";
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const rows = q
 			? await db
 					.select()
@@ -153,7 +153,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				notes: z.string().optional(),
 			})
 			.parse(await c.req.json());
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		if (body.phone) {
 			const [dup] = await db.select().from(customers).where(eq(customers.phone, body.phone)).limit(1);
 			if (dup) return c.json({ error: "duplicate_phone", existingId: dup.id }, 409);
@@ -165,7 +165,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
 		const id = uuid.parse(c.req.param("id"));
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const [customer] = await db.select().from(customers).where(eq(customers.id, id)).limit(1);
 		if (!customer) return c.json({ error: "not_found" }, 404);
 		const history = await db.select().from(appointments).where(eq(appointments.customerId, id));
@@ -182,7 +182,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		const keepId = uuid.parse(c.req.param("id"));
 		const body = z.object({ absorbId: uuid }).parse(await c.req.json());
 		if (keepId === body.absorbId) return c.json({ error: "same_customer" }, 400);
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		await db.update(appointments).set({ customerId: keepId }).where(eq(appointments.customerId, body.absorbId));
 		await db.update(payments).set({ customerId: keepId }).where(eq(payments.customerId, body.absorbId));
 		await db.update(followUps).set({ customerId: keepId }).where(eq(followUps.customerId, body.absorbId));
@@ -202,7 +202,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		const body = z
 			.object({ serviceId: uuid, startsAt: z.string() })
 			.parse(await c.req.json());
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const [service] = await db.select().from(services).where(eq(services.id, body.serviceId)).limit(1);
 		if (!service?.durationMinutes) return c.json({ error: "service_not_bookable" }, 400);
 		const startsAt = new Date(body.startsAt);
@@ -233,7 +233,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				includedSessionCount: z.number().int().min(1),
 			})
 			.parse(await c.req.json());
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const [plan] = await db.insert(treatmentPlans).values(body).returning();
 		return c.json({ plan }, 201);
 	})
@@ -266,7 +266,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
 		const id = uuid.parse(c.req.param("id"));
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const [session] = await db.select().from(treatmentSessions).where(eq(treatmentSessions.id, id));
 		if (!session) return c.json({ error: "not_found" }, 404);
 		const photos = await db
@@ -285,7 +285,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				payload: z.record(z.string(), z.unknown()).default({}),
 			})
 			.parse(await c.req.json());
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const [form] = await db
 			.insert(consentForms)
 			.values({ ...body, signedAt: new Date() })
@@ -306,7 +306,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				notes: z.string().optional(),
 			})
 			.parse(await c.req.json());
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const [row] = await db
 			.insert(payments)
 			.values({
@@ -329,7 +329,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				reason: z.string().min(1),
 			})
 			.parse(await c.req.json());
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const [row] = await db.insert(financialAdjustments).values(body).returning();
 		return c.json({ adjustment: row }, 201);
 	})
@@ -344,7 +344,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				notes: z.string().optional(),
 			})
 			.parse(await c.req.json());
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const [row] = await db
 			.insert(expenses)
 			.values({ ...body, createdByUserId: c.get("staff").id })
@@ -376,7 +376,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 	.get("/follow-ups", async (c) => {
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const rows = await db.select().from(followUps).orderBy(followUps.dueAt);
 		return c.json({ followUps: rows });
 	})
@@ -390,7 +390,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				channel: z.enum(["whatsapp", "email", "in_app"]).default("whatsapp"),
 			})
 			.parse(await c.req.json());
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const [row] = await db
 			.insert(followUps)
 			.values({ ...body, dueAt: new Date(body.dueAt) })
@@ -400,7 +400,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 	.get("/waitlist", async (c) => {
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const rows = await db.select().from(waitlist);
 		return c.json({ waitlist: rows });
 	})
@@ -414,7 +414,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				preferredWindow: z.string().optional(),
 			})
 			.parse(await c.req.json());
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const [row] = await db.insert(waitlist).values(body).returning();
 		return c.json({ entry: row }, 201);
 	})
@@ -468,7 +468,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 	.get("/inventory", async (c) => {
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		return c.json({ items: await db.select().from(inventoryItems) });
 	})
 	.post("/inventory", async (c) => {
@@ -477,7 +477,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		const body = z
 			.object({ sku: z.string(), name: z.string(), quantityOnHand: z.number().int().min(0) })
 			.parse(await c.req.json());
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const [item] = await db.insert(inventoryItems).values(body).returning();
 		return c.json({ item }, 201);
 	})
@@ -488,7 +488,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		const body = z
 			.object({ quantityDelta: z.number().int(), reason: z.string() })
 			.parse(await c.req.json());
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		await db.insert(inventoryMovements).values({
 			itemId,
 			quantityDelta: body.quantityDelta,
@@ -506,7 +506,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 	.get("/promotions", async (c) => {
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		return c.json({ promotions: await db.select().from(promotions) });
 	})
 	.post("/promotions", async (c) => {
@@ -519,14 +519,14 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				amountOffPiasters: z.number().int().min(0).optional(),
 			})
 			.parse(await c.req.json());
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const [row] = await db.insert(promotions).values(body).returning();
 		return c.json({ promotion: row }, 201);
 	})
 	.get("/usage", async (c) => {
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const objects = await db.execute(sql`
 			select count(*)::int as images, coalesce(sum(byte_size),0)::bigint as bytes
 			from cms_objects
@@ -551,7 +551,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 	.get("/notifications", async (c) => {
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const rows = await db.execute(sql`select * from notifications order by created_at desc limit 100`);
 		return c.json({ notifications: rows, templates: WHATSAPP_TEMPLATES });
 	})
@@ -575,7 +575,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 	.get("/backup", async (c) => {
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
-		const db = createHttpDb(databaseUrl);
+		const db = c.get("db");
 		const customerRows = await db.select().from(customers);
 		return c.json({
 			exportedAt: new Date().toISOString(),

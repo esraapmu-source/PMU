@@ -2,9 +2,7 @@ import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { AuthVariables } from "../auth/middleware";
 import { requireOwner } from "../auth/middleware";
-import { readBinding } from "../bindings";
 import { loadSiteDocument } from "../cms/load";
-import { createHttpDb } from "../db/client";
 import { cmsObjects, settings } from "../db/schema";
 import {
 	getObject,
@@ -23,7 +21,7 @@ export const adminMediaRoutes = new Hono<{
 	.use("*", requireOwner)
 	.get("/usage", async (c) => {
 		const site = await loadSiteDocument(c.env, "draft");
-		const db = createHttpDb(readBinding(c.env, "DATABASE_URL")!);
+		const db = c.get("db");
 		const [row] = await db
 			.select()
 			.from(settings)
@@ -37,7 +35,7 @@ export const adminMediaRoutes = new Hono<{
 		return c.json({ usage, quotas: site.quotas });
 	})
 	.get("/objects", async (c) => {
-		const db = createHttpDb(readBinding(c.env, "DATABASE_URL")!);
+		const db = c.get("db");
 		const rows = await db.select().from(cmsObjects);
 		return c.json({
 			objects: rows.map((row) => ({
@@ -76,7 +74,7 @@ export const adminMediaRoutes = new Hono<{
 			storage === "public" ? publicAssets(c.env) : privateRecords(c.env);
 		if (!bucket) return c.json({ error: "r2_not_configured" }, 503);
 
-		const db = createHttpDb(readBinding(c.env, "DATABASE_URL")!);
+		const db = c.get("db");
 		const [usageRow] = await db
 			.select()
 			.from(settings)
