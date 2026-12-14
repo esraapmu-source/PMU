@@ -248,7 +248,14 @@ export function BookWizardPage() {
 			{step === 5 ? (
 				<div className="space-y-4 rounded-2xl border border-nude p-5">
 					<p>{summary.service}</p>
-					<p>{summary.startsAt}</p>
+					<p>
+						{summary.startsAt
+							? new Date(summary.startsAt).toLocaleString(
+									locale === "en" ? "en-GB" : "ar-EG",
+									{ dateStyle: "medium", timeStyle: "short" },
+								)
+							: ""}
+					</p>
 					<p>
 						{summary.name} · {summary.phone}
 					</p>
@@ -263,8 +270,11 @@ export function BookWizardPage() {
 				<div className="space-y-3 rounded-2xl border border-champagne p-5">
 					<p className="font-serif text-3xl">{result.publicRef}</p>
 					<p className="text-sm">{t("book.keepRef")}</p>
+					<Link className="block underline" to={`/my-booking?ref=${encodeURIComponent(result.publicRef)}`}>
+						{t("nav.myBooking")}
+					</Link>
 					{result.manageToken ? (
-						<Link className="underline" to={`/booking/manage?token=${result.manageToken}`}>
+						<Link className="block underline" to={`/booking/manage?token=${result.manageToken}`}>
 							{t("book.manage")}
 						</Link>
 					) : null}

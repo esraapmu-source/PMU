@@ -1,6 +1,13 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { availableSlots, createBooking, listBookableServices, mutateBooking } from "../booking/engine";
+import {
+	availableSlots,
+	bookingStatusByToken,
+	createBooking,
+	listBookableServices,
+	lookupBooking,
+	mutateBooking,
+} from "../booking/engine";
 import { connectionStringFromEnv } from "../db/client";
 import { verifyTurnstile } from "../security/turnstile";
 import { WHATSAPP_TEMPLATES } from "../notify/outbox";
@@ -35,6 +42,33 @@ export const bookingRoutes = new Hono<{ Bindings: Env }>()
 		return c.json({ slots });
 	})
 	.get("/templates/whatsapp", (c) => c.json({ templates: WHATSAPP_TEMPLATES }))
+	.post("/lookup", async (c) => {
+		const databaseUrl = connectionStringFromEnv(c.env);
+		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
+		const body = z
+			.object({
+				publicRef: z.string().min(4).max(32),
+				phone: z.string().min(8).max(32),
+			})
+			.safeParse(await c.req.json());
+		if (!body.success) return c.json({ error: "invalid_body" }, 400);
+		const appointment = await lookupBooking({
+			databaseUrl,
+			publicRef: body.data.publicRef,
+			phone: body.data.phone,
+		});
+		if (!appointment) return c.json({ error: "not_found" }, 404);
+		return c.json({ appointment });
+	})
+	.get("/status", async (c) => {
+		const databaseUrl = connectionStringFromEnv(c.env);
+		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
+		const token = c.req.query("token");
+		if (!token || token.length < 16) return c.json({ error: "invalid_token" }, 400);
+		const appointment = await bookingStatusByToken({ databaseUrl, rawToken: token });
+		if (!appointment) return c.json({ error: "not_found" }, 404);
+		return c.json({ appointment });
+	})
 	.post("/", async (c) => {
 		const databaseUrl = connectionStringFromEnv(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);

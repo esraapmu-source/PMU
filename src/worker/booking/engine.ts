@@ -1,4 +1,5 @@
 import { and, eq, gte, lte, or } from "drizzle-orm";
+import { DEFAULT_SITE } from "../../shared/site";
 import { generateSlots, slotKey } from "../../shared/slots";
 import { withDb, withPg } from "../db/client";
 import {
@@ -9,6 +10,13 @@ import {
 } from "../db/schema";
 import { publicRef, randomToken, sha256Hex } from "../crypto/tokens";
 import { enqueueNotification } from "../notify/outbox";
+
+const STUDIO_LOCATION = {
+	cityEn: "Tanta",
+	cityAr: "طنطا",
+	labelEn: `Esraa PMU Studio — Let's Glow, ${DEFAULT_SITE.location.addressEn}`,
+	labelAr: `استوديو إسراء — Let's Glow، ${DEFAULT_SITE.location.addressAr}`,
+};
 
 export async function listBookableServices(databaseUrl: string) {
 	return withDb(databaseUrl, (db) =>
@@ -253,6 +261,89 @@ export async function createBooking(input: CreateBookingInput): Promise<{
 	});
 }
 
+function digitsOnly(value: string) {
+	return value.replace(/\D/g, "");
+}
+
+export type PublicAppointmentView = {
+	publicRef: string;
+	status: string;
+	startsAt: string;
+	endsAt: string;
+	serviceNameAr: string;
+	serviceNameEn: string;
+	customerName: string;
+	location: { cityEn: string; cityAr: string; labelEn: string; labelAr: string };
+};
+
+export async function lookupBooking(input: {
+	databaseUrl: string;
+	publicRef: string;
+	phone: string;
+}): Promise<PublicAppointmentView | null> {
+	return withPg(input.databaseUrl, async (client) => {
+		const ref = input.publicRef.trim();
+		const phoneDigits = digitsOnly(input.phone);
+		if (!ref || phoneDigits.length < 8) return null;
+		const result = await client.query(
+			`select a.public_ref as "publicRef", a.status, a.starts_at as "startsAt", a.ends_at as "endsAt",
+				s.name_ar as "serviceNameAr", s.name_en as "serviceNameEn",
+				c.display_name as "customerName", c.phone
+			 from appointments a
+			 join services s on s.id = a.service_id
+			 join customers c on c.id = a.customer_id
+			 where lower(a.public_ref) = lower($1)
+			 limit 1`,
+			[ref],
+		);
+		const row = result.rows[0] as
+			| (PublicAppointmentView & { phone: string | null })
+			| undefined;
+		if (!row?.phone) return null;
+		const stored = digitsOnly(row.phone);
+		if (!stored.endsWith(phoneDigits.slice(-9)) && stored !== phoneDigits) return null;
+		return {
+			publicRef: row.publicRef,
+			status: row.status,
+			startsAt: new Date(row.startsAt).toISOString(),
+			endsAt: new Date(row.endsAt).toISOString(),
+			serviceNameAr: row.serviceNameAr,
+			serviceNameEn: row.serviceNameEn,
+			customerName: row.customerName,
+			location: STUDIO_LOCATION,
+		};
+	});
+}
+
+export async function bookingStatusByToken(input: {
+	databaseUrl: string;
+	rawToken: string;
+}): Promise<PublicAppointmentView | null> {
+	return withPg(input.databaseUrl, async (client) => {
+		const hash = await sha256Hex(input.rawToken);
+		const result = await client.query(
+			`select a.public_ref as "publicRef", a.status, a.starts_at as "startsAt", a.ends_at as "endsAt",
+				s.name_ar as "serviceNameAr", s.name_en as "serviceNameEn",
+				c.display_name as "customerName"
+			 from booking_access_tokens t
+			 join appointments a on a.id = t.appointment_id
+			 join services s on s.id = a.service_id
+			 join customers c on c.id = a.customer_id
+			 where t.token_hash = $1 and t.revoked_at is null and t.expires_at > now()
+			 limit 1`,
+			[hash],
+		);
+		const row = result.rows[0] as PublicAppointmentView | undefined;
+		if (!row) return null;
+		return {
+			...row,
+			startsAt: new Date(row.startsAt).toISOString(),
+			endsAt: new Date(row.endsAt).toISOString(),
+			location: STUDIO_LOCATION,
+		};
+	});
+}
+
 export async function mutateBooking(input: {
 	databaseUrl: string;
 	rawToken: string;
@@ -313,11 +404,28 @@ export async function mutateBooking(input: {
 		if (busy.rows.length > 0) {
 			throw Object.assign(new Error("slot_taken"), { code: "slot_taken" });
 		}
+		const prev = await client.query(`select starts_at, notes from appointments where id = $1`, [
+			row.appointment_id,
+		]);
+		const previousStarts = prev.rows[0]?.starts_at
+			? new Date(prev.rows[0].starts_at as string).toISOString()
+			: "";
+		const prevNotes = String(prev.rows[0]?.notes ?? "");
+		const marker = `RESCHEDULE_REQUEST|from:${previousStarts}|to:${startsAt.toISOString()}`;
+		const nextNotes = prevNotes.includes("RESCHEDULE_REQUEST")
+			? prevNotes.replace(/RESCHEDULE_REQUEST\|[^\n]*/g, marker)
+			: `${marker}\n${prevNotes}`.trim();
 		await client.query(
 			`update appointments
-			 set starts_at = $2, ends_at = $3, slot_key = $4, status = 'pending_approval', updated_at = now()
+			 set starts_at = $2, ends_at = $3, slot_key = $4, status = 'pending_approval', notes = $5, updated_at = now()
 			 where id = $1`,
-			[row.appointment_id, startsAt.toISOString(), endsAt.toISOString(), slotKey(startsAt)],
+			[
+				row.appointment_id,
+				startsAt.toISOString(),
+				endsAt.toISOString(),
+				slotKey(startsAt),
+				nextNotes,
+			],
 		);
 		await client.query("COMMIT");
 		return { ok: true, status: "pending_approval" };

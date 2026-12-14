@@ -14,12 +14,14 @@ const LINKS = [
 	{ to: "/", key: "nav.home", vis: "home" },
 	{ to: "/gallery", key: "nav.gallery", vis: "gallery" },
 	{ to: "/services", key: "nav.services", vis: "services" },
+	{ to: "/my-booking", key: "nav.myBooking", vis: "book" },
 ] as const;
 
 const DOCK = [
 	{ to: "/", key: "nav.home" },
 	{ to: "/gallery", key: "nav.gallery" },
 	{ to: "/services", key: "nav.services" },
+	{ to: "/my-booking", key: "nav.myBooking" },
 ] as const;
 
 export function PublicLayout() {
@@ -50,20 +52,16 @@ export function PublicLayout() {
 			}
 		>
 			<header className="sticky top-0 z-40 border-b border-nude/70 bg-ivory/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
-				<div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5">
-					<NavLink
-						to="/"
-						className="flex min-w-0 items-center gap-2 font-serif text-xl tracking-wide sm:text-2xl"
-					>
-						{logo ? (
-							<img
-								src={`${logo}?v=2`}
-								alt={brand}
-								className="h-11 w-auto max-w-[9.5rem] object-contain object-left mix-blend-multiply sm:h-14 sm:max-w-[12rem]"
-							/>
-						) : (
-							<span className="truncate">{brand}</span>
-						)}
+				<div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
+					<NavLink to="/" className="flex min-w-0 items-center gap-3">
+						<img
+							src={`${logo}?v=3`}
+							alt={brand}
+							className="h-14 w-auto max-w-[11rem] object-contain object-left mix-blend-multiply sm:h-16 sm:max-w-[14rem]"
+						/>
+						<span className="hidden font-serif text-lg leading-tight tracking-wide text-deep-brown lg:block">
+							{brand}
+						</span>
 					</NavLink>
 					<nav className="hidden items-center gap-x-4 gap-y-2 text-sm md:flex">
 						{LINKS.filter((link) => visibility?.[link.vis] !== false).map((link) => (
@@ -83,9 +81,6 @@ export function PublicLayout() {
 								{t(link.key)}
 							</NavLink>
 						))}
-						<NavLink to="/search" className="text-deep-brown/70 hover:text-deep-brown">
-							{t("nav.search")}
-						</NavLink>
 						<LanguageSwitcher />
 						{visibility?.book !== false ? (
 							<Link
@@ -113,7 +108,7 @@ export function PublicLayout() {
 				<Outlet />
 			</main>
 			<nav className="fixed inset-x-0 bottom-0 z-40 border-t border-nude/80 bg-ivory/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
-				<ul className="grid grid-cols-3">
+				<ul className="grid grid-cols-4">
 					{DOCK.map((link) => (
 						<li key={link.to}>
 							<NavLink
@@ -133,6 +128,11 @@ export function PublicLayout() {
 				</ul>
 			</nav>
 			<footer className="border-t border-nude px-4 py-8 pb-28 text-center text-sm text-deep-brown/70 md:pb-8">
+				<img
+					src={`${logo}?v=3`}
+					alt=""
+					className="mx-auto mb-3 h-12 w-auto object-contain mix-blend-multiply opacity-90"
+				/>
 				<p className="font-serif text-lg text-deep-brown">
 					{locale === "en"
 						? (branding?.taglineEn ?? t("meta.tagline"))
@@ -143,6 +143,7 @@ export function PublicLayout() {
 				</p>
 				<StudioContacts layout="row" showEmail={false} className="mt-4 text-sm" />
 				<div className="mt-4 flex flex-wrap justify-center gap-4">
+					<NavLink to="/my-booking">{t("nav.myBooking")}</NavLink>
 					<NavLink to="/privacy">{t("nav.privacy")}</NavLink>
 					<NavLink to="/booking-policy">{t("nav.bookingPolicy")}</NavLink>
 					<NavLink to="/admin">{t("nav.admin")}</NavLink>

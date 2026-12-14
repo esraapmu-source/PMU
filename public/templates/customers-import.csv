@@ -1,2 +1,3 @@
-displayName,phone,email,serviceSlug,treatmentDate,historicalPriceEgp,amountPaidEgp,paymentDate,notes,followUpDate
-Example Client,01000000000,example@invalid.local,lip-blush,2024-01-15,2000,2000,2024-01-15,historical note,2024-02-15
+displayName,phone,email,serviceSlug,treatmentDate,treatmentTime,historicalPriceEgp,amountPaidEgp,paymentDate,paymentMethod,notes,followUpDate
+Example Client,01000000000,example@invalid.local,lip-blush,2024-01-15,14:15,2000,2000,2024-01-15,cash,historical note,2024-02-15
+Fawzy,01557549510,,microblading,2023-06-20,11:00,1800,1800,2023-06-20,instapay,old client visit,

@@ -33,6 +33,9 @@ export const adminRoutes = new Hono<{
 				currentPricePiasters: services.currentPricePiasters,
 				includedSessionCount: services.includedSessionCount,
 				bookingEnabled: services.bookingEnabled,
+				durationMinutes: services.durationMinutes,
+				isListed: services.isListed,
+				isActive: services.isActive,
 				categorySlug: serviceCategories.slug,
 			})
 			.from(services)

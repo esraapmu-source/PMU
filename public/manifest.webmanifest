@@ -1,17 +1,18 @@
 {
-	"name": "Esraa PMU Studio",
-	"short_name": "Esraa PMU",
+	"name": "Esraa Maher — Let's Glow",
+	"short_name": "Let's Glow",
 	"start_url": "/",
 	"display": "standalone",
-	"background_color": "#F8F3ED",
-	"theme_color": "#F8F3ED",
+	"background_color": "#FAF7F5",
+	"theme_color": "#FAF7F5",
 	"lang": "ar",
 	"dir": "rtl",
 	"icons": [
 		{
-			"src": "/vite.svg",
-			"sizes": "any",
-			"type": "image/svg+xml"
+			"src": "/branding/lets-glow-logo.png",
+			"sizes": "512x512",
+			"type": "image/png",
+			"purpose": "any"
 		}
 	]
 }

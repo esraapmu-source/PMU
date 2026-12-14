@@ -57,6 +57,7 @@ export function StudioContacts({
 	const whatsapp = whatsappHref(social.whatsappE164);
 	const instagram = social.instagram?.trim();
 	const facebook = social.facebook?.trim();
+	const tiktok = social.tiktok?.trim();
 	const mapsUrl = location.mapsUrl?.trim();
 	const address =
 		locale === "en"
@@ -116,6 +117,18 @@ export function StudioContacts({
 							<FacebookIcon />
 						</BrandIcon>
 						<span>Facebook</span>
+					</a>
+				</li>
+			) : null}
+			{tiktok ? (
+				<li>
+					<a href={tiktok} target="_blank" rel="noreferrer" className={linkClass}>
+						<BrandIcon label="TikTok">
+							<svg viewBox="0 0 24 24" className="size-4 fill-current">
+								<path d="M14 3h2.2a5.4 5.4 0 0 0 3.8 3.8V9a7.5 7.5 0 0 1-3.8-1.1V15a5.5 5.5 0 1 1-5.5-5.5c.3 0 .6 0 .9.1v2.3a3.2 3.2 0 1 0 2.3 3.1V3Z" />
+							</svg>
+						</BrandIcon>
+						<span>TikTok</span>
 					</a>
 				</li>
 			) : null}

@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useHealth } from "@/hooks/use-health";
+import { AdminHubOverviewExtras } from "@/pages/admin-hub-pages";
 
 export function AdminOverviewPage() {
 	const { t } = useTranslation();
@@ -39,16 +40,7 @@ export function AdminOverviewPage() {
 					</dl>
 				) : null}
 			</div>
-		</section>
-	);
-}
-
-export function AdminPlaceholderPage({ titleKey }: { titleKey: string }) {
-	const { t } = useTranslation();
-	return (
-		<section>
-			<h1 className="font-serif text-4xl">{t(titleKey)}</h1>
-			<p className="mt-4 max-w-xl text-deep-brown/75">{t("admin.placeholder")}</p>
+			<AdminHubOverviewExtras />
 		</section>
 	);
 }

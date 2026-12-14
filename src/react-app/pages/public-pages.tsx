@@ -28,41 +28,58 @@ export function HomePage() {
 	const branding = site.data?.site.branding;
 	const banner = mediaUrl(site.data?.site.banner.imageKey);
 	const logo = mediaUrl(branding?.logoKey) ?? OWNER_LOGO_SRC;
+	const brandName = locale === "en" ? (branding?.nameEn ?? STUDIO.nameEn) : (branding?.nameAr ?? STUDIO.nameAr);
 	return (
 		<div className="space-y-12 sm:space-y-16">
-			<section className="grid gap-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center">
-				<div>
-					<p className="text-[11px] uppercase tracking-[0.28em] text-rose-brown">
-						{t("home.eyebrow")}
-					</p>
-					<h1 className="mt-3 font-serif text-4xl leading-[1.15] sm:text-5xl md:text-7xl">
-						{t("home.headline")}
-					</h1>
-					<p className="mt-5 max-w-xl text-base leading-relaxed text-deep-brown/80 sm:text-lg">
-						{t("home.lead")}
-					</p>
-					<div className="mt-7 flex flex-wrap gap-3">
-						<Link to="/book" className={cn(buttonVariants(), "min-h-11")}>
-							{t("home.ctaBook")}
-						</Link>
-						<Link
-							to="/gallery"
-							className={cn(buttonVariants({ variant: "outline" }), "min-h-11")}
-						>
-							{t("home.ctaGallery")}
-						</Link>
-					</div>
-				</div>
-				<div className="overflow-hidden rounded-[1.75rem] bg-ivory p-4 sm:p-8">
-					{banner ? (
-						<img src={banner} alt="" className="h-full w-full rounded-2xl object-cover" />
-					) : (
+			<section className="relative overflow-hidden rounded-[2rem] border border-nude/50 bg-[radial-gradient(ellipse_at_top,_#fff8f3_0%,_#faf7f5_55%,_#f3ebe4_100%)] px-5 py-10 sm:px-10 sm:py-14">
+				<div className="grid gap-8 lg:grid-cols-[0.95fr_1.05fr] lg:items-center">
+					<div>
 						<img
-							src={`${logo}?v=2`}
-							alt={locale === "en" ? STUDIO.nameEn : STUDIO.nameAr}
-							className="mx-auto max-h-72 w-full max-w-md object-contain mix-blend-multiply"
+							src={`${logo}?v=3`}
+							alt={brandName}
+							className="h-24 w-auto max-w-[16rem] object-contain object-left mix-blend-multiply sm:h-32 sm:max-w-[20rem]"
 						/>
-					)}
+						<p className="mt-5 font-serif text-3xl leading-tight text-deep-brown sm:text-4xl md:text-5xl">
+							{brandName}
+						</p>
+						<p className="mt-2 text-[11px] uppercase tracking-[0.28em] text-rose-brown">
+							{t("home.eyebrow")}
+						</p>
+						<p className="mt-4 max-w-xl font-serif text-2xl italic leading-snug text-deep-brown/85 sm:text-3xl">
+							{t("home.headline")}
+						</p>
+						<p className="mt-5 max-w-xl text-base leading-relaxed text-deep-brown/75 sm:text-lg">
+							{t("home.lead")}
+						</p>
+						<div className="mt-7 flex flex-wrap gap-3">
+							<Link to="/book" className={cn(buttonVariants(), "min-h-11")}>
+								{t("home.ctaBook")}
+							</Link>
+							<Link
+								to="/gallery"
+								className={cn(buttonVariants({ variant: "outline" }), "min-h-11")}
+							>
+								{t("home.ctaGallery")}
+							</Link>
+							<Link
+								to="/my-booking"
+								className={cn(buttonVariants({ variant: "outline" }), "min-h-11")}
+							>
+								{t("nav.myBooking")}
+							</Link>
+						</div>
+					</div>
+					<div className="overflow-hidden rounded-[1.75rem] bg-white/40 p-4 sm:p-8">
+						{banner ? (
+							<img src={banner} alt="" className="h-full w-full rounded-2xl object-cover" />
+						) : (
+							<img
+								src={`${logo}?v=3`}
+								alt=""
+								className="mx-auto max-h-[22rem] w-full max-w-lg object-contain mix-blend-multiply"
+							/>
+						)}
+					</div>
 				</div>
 			</section>
 			<StudioVideos />

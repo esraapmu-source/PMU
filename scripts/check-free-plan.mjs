@@ -30,9 +30,11 @@ if (r2Bindings.join(",") !== "R2_PRIVATE,R2_PUBLIC") {
 	console.error("R2 bindings must be R2_PUBLIC and R2_PRIVATE.");
 	process.exit(1);
 }
-if (!json.hyperdrive?.length) {
-	console.error("Hyperdrive binding HYPERDRIVE is required (Workers Paid).");
-	process.exit(1);
+// Hyperdrive is optional for free-tier deploys; Worker falls back to DATABASE_URL secret.
+if (json.hyperdrive?.length) {
+	console.log("Hyperdrive binding present (Workers Paid path).");
+} else {
+	console.log("Hyperdrive omitted — using DATABASE_URL secret fallback.");
 }
 
 if (json.vars?.EMAIL_ENABLED === "true") {

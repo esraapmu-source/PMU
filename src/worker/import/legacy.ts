@@ -9,12 +9,20 @@ export type MappedImportRow = {
 	email?: string;
 	serviceSlug?: string;
 	treatmentDate?: string;
+	/** Local Africa/Cairo time HH:mm — defaults to 10:00 when omitted. */
+	treatmentTime?: string;
 	historicalPriceEgp?: number;
 	amountPaidEgp?: number;
 	paymentDate?: string;
+	paymentMethod?: string;
 	notes?: string;
 	followUpDate?: string;
 };
+
+function cairoStartsAt(date: string, time?: string): Date {
+	const hhmm = time && /^\d{1,2}:\d{2}$/.test(time) ? time.padStart(5, "0") : "10:00";
+	return new Date(`${date}T${hhmm}:00+02:00`);
+}
 
 export async function fingerprintRow(row: MappedImportRow): Promise<string> {
 	return sha256Hex(
@@ -23,6 +31,7 @@ export async function fingerprintRow(row: MappedImportRow): Promise<string> {
 			phone: row.phone?.replace(/\D/g, "") ?? "",
 			serviceSlug: row.serviceSlug ?? "",
 			treatmentDate: row.treatmentDate ?? "",
+			treatmentTime: row.treatmentTime ?? "",
 			historicalPriceEgp: row.historicalPriceEgp ?? null,
 			amountPaidEgp: row.amountPaidEgp ?? null,
 			paymentDate: row.paymentDate ?? "",
@@ -154,7 +163,7 @@ export async function applyBatch(input: {
 			}
 			let appointmentId: string | null = null;
 			if (serviceId && row.treatmentDate) {
-				const starts = new Date(`${row.treatmentDate}T10:00:00.000Z`);
+				const starts = cairoStartsAt(row.treatmentDate, row.treatmentTime);
 				const price = egpToPiasters(row.historicalPriceEgp ?? 0);
 				const createdAppt = await client.query(
 					`insert into appointments (
@@ -175,14 +184,25 @@ export async function applyBatch(input: {
 				appointmentId = createdAppt.rows[0].id as string;
 			}
 			if (row.amountPaidEgp && row.amountPaidEgp > 0) {
+				const method = [
+					"cash",
+					"instapay",
+					"vodafone_cash",
+					"bank_transfer",
+					"card",
+					"other",
+				].includes(row.paymentMethod ?? "")
+					? row.paymentMethod
+					: "cash";
 				await client.query(
 					`insert into payments (
 						customer_id, appointment_id, amount_piasters, method, status, source, collected_on, notes
-					) values ($1,$2,$3,'cash','imported','import',$4,$5)`,
+					) values ($1,$2,$3,$4,'imported','import',$5,$6)`,
 					[
 						customerId,
 						appointmentId,
 						egpToPiasters(row.amountPaidEgp),
+						method,
 						row.paymentDate ?? row.treatmentDate ?? null,
 						"historical import",
 					],

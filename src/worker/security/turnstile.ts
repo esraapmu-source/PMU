@@ -10,10 +10,11 @@ export async function verifyTurnstile(
 		return true;
 	}
 	const secret = readBinding(env, "TURNSTILE_SECRET_KEY");
+	// No Turnstile configured yet — allow booking rather than hard-failing clients.
 	if (!secret) {
-		return testAuthEnabled(env);
+		return true;
 	}
-	if (!token) return false;
+	if (!token || token === "XXXX.DUMMY.TOKEN") return false;
 	const body = new URLSearchParams({
 		secret,
 		response: token,

@@ -164,6 +164,139 @@ function CmsEditor() {
 						}
 					/>
 				</label>
+				<label className="text-sm">
+					TikTok
+					<input
+						className="mt-1 w-full rounded-xl border border-nude px-3 py-2"
+						defaultValue={current.social.tiktok}
+						placeholder="https://www.tiktok.com/@…"
+						onBlur={(event) =>
+							setDraft({
+								...current,
+								social: { ...current.social, tiktok: event.target.value },
+							})
+						}
+					/>
+				</label>
+				<label className="text-sm">
+					Banner headline (EN)
+					<input
+						className="mt-1 w-full rounded-xl border border-nude px-3 py-2"
+						defaultValue={current.banner.headlineEn}
+						onBlur={(event) =>
+							setDraft({
+								...current,
+								banner: { ...current.banner, headlineEn: event.target.value },
+							})
+						}
+					/>
+				</label>
+				<label className="text-sm">
+					Banner headline (AR)
+					<input
+						className="mt-1 w-full rounded-xl border border-nude px-3 py-2"
+						defaultValue={current.banner.headlineAr}
+						onBlur={(event) =>
+							setDraft({
+								...current,
+								banner: { ...current.banner, headlineAr: event.target.value },
+							})
+						}
+					/>
+				</label>
+				<label className="text-sm">
+					Primary CTA link
+					<input
+						className="mt-1 w-full rounded-xl border border-nude px-3 py-2"
+						defaultValue={current.banner.ctaHref}
+						onBlur={(event) =>
+							setDraft({
+								...current,
+								banner: { ...current.banner, ctaHref: event.target.value },
+							})
+						}
+					/>
+				</label>
+				<label className="text-sm">
+					Ivory
+					<input
+						type="color"
+						className="mt-1 h-10 w-full rounded-xl border border-nude"
+						defaultValue={current.branding.colors.ivory}
+						onBlur={(event) =>
+							setDraft({
+								...current,
+								branding: {
+									...current.branding,
+									colors: { ...current.branding.colors, ivory: event.target.value },
+								},
+							})
+						}
+					/>
+				</label>
+				<label className="text-sm">
+					Rose brown
+					<input
+						type="color"
+						className="mt-1 h-10 w-full rounded-xl border border-nude"
+						defaultValue={current.branding.colors.roseBrown}
+						onBlur={(event) =>
+							setDraft({
+								...current,
+								branding: {
+									...current.branding,
+									colors: { ...current.branding.colors, roseBrown: event.target.value },
+								},
+							})
+						}
+					/>
+				</label>
+				<label className="text-sm">
+					Deep brown
+					<input
+						type="color"
+						className="mt-1 h-10 w-full rounded-xl border border-nude"
+						defaultValue={current.branding.colors.deepBrown}
+						onBlur={(event) =>
+							setDraft({
+								...current,
+								branding: {
+									...current.branding,
+									colors: { ...current.branding.colors, deepBrown: event.target.value },
+								},
+							})
+						}
+					/>
+				</label>
+				<div className="sm:col-span-2 grid gap-2 text-sm">
+					<p className="font-medium">Page visibility</p>
+					{(
+						[
+							"home",
+							"services",
+							"gallery",
+							"about",
+							"reviews",
+							"faq",
+							"contact",
+							"book",
+						] as const
+					).map((key) => (
+						<label key={key} className="flex items-center gap-2">
+							<input
+								type="checkbox"
+								checked={current.visibility[key] !== false}
+								onChange={(event) =>
+									setDraft({
+										...current,
+										visibility: { ...current.visibility, [key]: event.target.checked },
+									})
+								}
+							/>
+							{key}
+						</label>
+					))}
+				</div>
 				<label className="text-sm sm:col-span-2">
 					Address (AR)
 					<input

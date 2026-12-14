@@ -7,6 +7,7 @@ import { LanguageSwitcher } from "@/components/language-switcher";
 import { Button } from "@/components/ui/button";
 import { usePublicConfig } from "@/hooks/use-public-config";
 import { ADMIN_NAV } from "@/lib/admin-nav";
+import { OWNER_LOGO_SRC } from "../../../shared/gallery";
 import { cn } from "@/lib/utils";
 
 export function AdminLayout() {
@@ -18,7 +19,14 @@ export function AdminLayout() {
 	return (
 		<div className="min-h-dvh bg-ivory text-deep-brown md:grid md:grid-cols-[16rem_1fr]">
 			<header className="flex items-center justify-between border-b border-nude px-4 py-3 md:hidden">
-				<p className="font-serif text-xl">{t("admin.title")}</p>
+				<div className="flex min-w-0 items-center gap-2">
+					<img
+						src={`${OWNER_LOGO_SRC}?v=3`}
+						alt=""
+						className="h-9 w-auto object-contain mix-blend-multiply"
+					/>
+					<p className="truncate font-serif text-lg">{t("admin.title")}</p>
+				</div>
 				<Button
 					type="button"
 					variant="outline"
@@ -36,6 +44,11 @@ export function AdminLayout() {
 				)}
 			>
 				<div className="hidden px-4 py-6 md:block">
+					<img
+						src={`${OWNER_LOGO_SRC}?v=3`}
+						alt="Let's Glow"
+						className="mb-3 h-14 w-auto max-w-full object-contain mix-blend-multiply"
+					/>
 					<p className="font-serif text-2xl">{t("admin.title")}</p>
 					<p className="mt-1 text-sm text-deep-brown/70">{t("admin.subtitle")}</p>
 				</div>

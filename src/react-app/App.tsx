@@ -2,27 +2,40 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { PublicLayout } from "@/components/layout/public-layout";
 import { useDocumentDirection } from "@/hooks/use-document-direction";
-import { ADMIN_NAV } from "@/lib/admin-nav";
 import { AdminCmsPage } from "@/pages/admin-cms-page";
+import { AdminFinancePage, AdminTreatmentsPage } from "@/pages/admin-combined-pages";
 import {
-	AdminCalendarPage,
+	AdminAppointmentsControlPage,
+	AdminAuditControlPage,
+	AdminCalendarControlPage,
+	AdminDashboardPage,
+	AdminFollowUpsPage,
+	AdminInventoryControlPage,
+	AdminNotificationsPage,
+	AdminPromotionsControlPage,
+	AdminRecipesPage,
+	AdminReportsCashPage,
+	AdminSettingsControlPage,
+	AdminWaitlistPage,
+} from "@/pages/admin-control-hub";
+import {
+	AdminBackupPage,
+	AdminServicesPage,
+} from "@/pages/admin-hub-pages";
+import {
 	AdminCustomerDetailPage,
-	AdminGenericJsonPage,
-	AdminImportPage,
 	AdminPassportPage,
-	AdminReportsPage,
 	AdminUsagePage,
 	BeforeAfterPage,
 } from "@/pages/admin-ops-pages";
-import { AdminOverviewPage, AdminPlaceholderPage } from "@/pages/admin-pages";
 import { BookWizardPage } from "@/pages/book-wizard-page";
+import { ClientPortalPage } from "@/pages/client-portal-page";
 import { ManageBookingPage } from "@/pages/manage-booking-page";
 import {
 	CmsPage,
 	GalleryPage,
 	HomePage,
 	ReviewsPage,
-	SearchPage,
 	ServiceDetailPage,
 	ServicesPage,
 } from "@/pages/public-pages";
@@ -39,103 +52,55 @@ function AppRoutes() {
 				<Route path="gallery" element={<GalleryPage />} />
 				<Route
 					path="about"
-					element={
-						<CmsPage slug="about" fallbackTitle="About" fallbackBody="" />
-					}
+					element={<CmsPage slug="about" fallbackTitle="About" fallbackBody="" />}
 				/>
 				<Route path="book" element={<BookWizardPage />} />
+				<Route path="my-booking" element={<ClientPortalPage />} />
+				<Route path="search" element={<Navigate to="/my-booking" replace />} />
 				<Route path="reviews" element={<ReviewsPage />} />
-				<Route
-					path="faq"
-					element={<CmsPage slug="faq" fallbackTitle="FAQ" fallbackBody="" />}
-				/>
+				<Route path="faq" element={<CmsPage slug="faq" fallbackTitle="FAQ" fallbackBody="" />} />
 				<Route path="contact" element={<Navigate to="/" replace />} />
-				<Route path="search" element={<SearchPage />} />
 				<Route
 					path="privacy"
-					element={
-						<CmsPage slug="privacy" fallbackTitle="Privacy" fallbackBody="" />
-					}
+					element={<CmsPage slug="privacy" fallbackTitle="Privacy" fallbackBody="" />}
 				/>
 				<Route
 					path="booking-policy"
 					element={
-						<CmsPage
-							slug="booking-policy"
-							fallbackTitle="Booking policy"
-							fallbackBody=""
-						/>
+						<CmsPage slug="booking-policy" fallbackTitle="Booking policy" fallbackBody="" />
 					}
 				/>
 				<Route path="booking/manage" element={<ManageBookingPage />} />
 			</Route>
 			<Route path="admin" element={<AdminLayout />}>
-				<Route index element={<AdminOverviewPage />} />
+				<Route index element={<AdminDashboardPage />} />
 				<Route path="cms" element={<AdminCmsPage />} />
-				<Route path="calendar" element={<AdminCalendarPage />} />
-				<Route path="passport" element={<AdminPassportPage />} />
+				<Route path="calendar" element={<AdminCalendarControlPage />} />
+				<Route path="appointments" element={<AdminAppointmentsControlPage />} />
+				<Route path="passport" element={<Navigate to="/admin/customers" replace />} />
 				<Route path="customers/:id" element={<AdminCustomerDetailPage />} />
 				<Route path="customers" element={<AdminPassportPage />} />
-				<Route path="reports" element={<AdminReportsPage />} />
-				<Route path="payments" element={<AdminReportsPage />} />
-				<Route path="import" element={<AdminImportPage />} />
-				<Route path="storage" element={<AdminUsagePage />} />
+				<Route path="plans" element={<Navigate to="/admin/treatments" replace />} />
+				<Route path="sessions" element={<Navigate to="/admin/treatments" replace />} />
+				<Route path="treatments" element={<AdminTreatmentsPage />} />
 				<Route path="photos" element={<BeforeAfterPage />} />
-				<Route
-					path="waitlist"
-					element={<AdminGenericJsonPage path="/api/admin/waitlist" titleKey="admin.waitlist" />}
-				/>
-				<Route
-					path="follow-ups"
-					element={
-						<AdminGenericJsonPage path="/api/admin/follow-ups" titleKey="admin.followups" />
-					}
-				/>
-				<Route
-					path="inventory"
-					element={<AdminGenericJsonPage path="/api/admin/inventory" titleKey="admin.inventory" />}
-				/>
-				<Route
-					path="promotions"
-					element={
-						<AdminGenericJsonPage path="/api/admin/promotions" titleKey="admin.promotions" />
-					}
-				/>
-				<Route
-					path="notifications"
-					element={
-						<AdminGenericJsonPage
-							path="/api/admin/notifications"
-							titleKey="admin.notifications"
-						/>
-					}
-				/>
-				{ADMIN_NAV.filter(
-					(item) =>
-						item.to !== "/admin" &&
-						![
-							"/admin/cms",
-							"/admin/calendar",
-							"/admin/passport",
-							"/admin/customers",
-							"/admin/reports",
-							"/admin/payments",
-							"/admin/import",
-							"/admin/storage",
-							"/admin/photos",
-							"/admin/waitlist",
-							"/admin/follow-ups",
-							"/admin/inventory",
-							"/admin/promotions",
-							"/admin/notifications",
-						].includes(item.to),
-				).map((item) => (
-					<Route
-						key={item.to}
-						path={item.to.replace("/admin/", "")}
-						element={<AdminPlaceholderPage titleKey={item.key} />}
-					/>
-				))}
+				<Route path="services" element={<AdminServicesPage mode="services" />} />
+				<Route path="prices" element={<Navigate to="/admin/services" replace />} />
+				<Route path="recipes" element={<AdminRecipesPage />} />
+				<Route path="promotions" element={<AdminPromotionsControlPage />} />
+				<Route path="follow-ups" element={<AdminFollowUpsPage />} />
+				<Route path="waitlist" element={<AdminWaitlistPage />} />
+				<Route path="finance" element={<AdminFinancePage />} />
+				<Route path="payments" element={<Navigate to="/admin/finance" replace />} />
+				<Route path="expenses" element={<Navigate to="/admin/finance" replace />} />
+				<Route path="reports" element={<AdminReportsCashPage />} />
+				<Route path="inventory" element={<AdminInventoryControlPage />} />
+				<Route path="notifications" element={<AdminNotificationsPage />} />
+				<Route path="import" element={<Navigate to="/admin/customers" replace />} />
+				<Route path="storage" element={<AdminUsagePage />} />
+				<Route path="audit" element={<AdminAuditControlPage />} />
+				<Route path="settings" element={<AdminSettingsControlPage />} />
+				<Route path="backup" element={<AdminBackupPage />} />
 			</Route>
 			<Route path="*" element={<Navigate to="/" replace />} />
 		</Routes>
