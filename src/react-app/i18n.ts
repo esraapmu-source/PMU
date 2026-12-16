@@ -12,7 +12,6 @@ void i18n
 			ar: { translation: ar },
 			en: { translation: en },
 		},
-		lng: "en",
 		fallbackLng: "en",
 		supportedLngs: ["en", "ar"],
 		interpolation: { escapeValue: false },

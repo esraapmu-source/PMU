@@ -51,7 +51,10 @@ export function generateSlots(input: SlotInput): Date[] {
 		const startMin = parseHm(rule.startLocal);
 		const endMin = parseHm(rule.endLocal);
 		for (let minute = startMin; minute + duration <= endMin; minute += input.stepMinutes) {
-			const startsAt = new Date(date.getTime() + (minute + input.bufferBeforeMinutes) * 60_000);
+			const startsAt = new Date(
+				date.getTime() +
+					(minute + input.bufferBeforeMinutes - input.timezoneOffsetMinutes) * 60_000,
+			);
 			const endsAt = new Date(startsAt.getTime() + input.durationMinutes * 60_000);
 			const blockStart = new Date(startsAt.getTime() - input.bufferBeforeMinutes * 60_000);
 			const blockEnd = new Date(endsAt.getTime() + input.bufferAfterMinutes * 60_000);

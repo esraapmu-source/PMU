@@ -1,6 +1,17 @@
 import { and, eq, gte, lte, or } from "drizzle-orm";
 import { DEFAULT_SITE } from "../../shared/site";
-import { generateSlots, slotKey } from "../../shared/slots";
+import { phoneDigits } from "../../shared/phone";
+import { publicReschedule, type PublicReschedule } from "../../shared/reschedule-note";
+import { slotKey } from "../../shared/slots";
+import {
+	atCairo,
+	isCustomerBookableSlot,
+	SESSION_MINUTES,
+	studioDayHours,
+	studioHeldHours,
+	studioSlots,
+} from "../../shared/studio-schedule";
+import { overlaps } from "../../shared/slots";
 import { withDb, withPg } from "../db/client";
 import {
 	appointments,
@@ -8,7 +19,7 @@ import {
 	blockedDates,
 	services,
 } from "../db/schema";
-import { publicRef, randomToken, sha256Hex } from "../crypto/tokens";
+import { allocatePublicRef, randomToken, sha256Hex } from "../crypto/tokens";
 import { enqueueNotification } from "../notify/outbox";
 
 const STUDIO_LOCATION = {
@@ -19,45 +30,65 @@ const STUDIO_LOCATION = {
 };
 
 export async function listBookableServices(databaseUrl: string) {
-	return withDb(databaseUrl, (db) =>
-		db
-		.select({
-			id: services.id,
-			slug: services.slug,
-			nameAr: services.nameAr,
-			nameEn: services.nameEn,
-			currentPricePiasters: services.currentPricePiasters,
+	return withDb(databaseUrl, async (db) => {
+		const rows = await db
+			.select({
+				id: services.id,
+				slug: services.slug,
+				nameAr: services.nameAr,
+				nameEn: services.nameEn,
+				currentPricePiasters: services.currentPricePiasters,
 			durationMinutes: services.durationMinutes,
 			bookingEnabled: services.bookingEnabled,
 			includedSessionCount: services.includedSessionCount,
-		})
-		.from(services)
-		.where(and(eq(services.bookingEnabled, true), eq(services.isActive, true))),
-	);
+			imageKey: services.imageKey,
+			})
+			.from(services)
+			.where(and(eq(services.bookingEnabled, true), eq(services.isActive, true)));
+		return rows.map((row) => ({ ...row, durationMinutes: SESSION_MINUTES }));
+	});
+}
+
+export type DaySlot = { startsAt: string; endsAt: string };
+
+export type DayAvailability = {
+	slots: DaySlot[];
+	reserved: DaySlot[];
+	held: DaySlot[];
+	dayFull: boolean;
+	closed: boolean;
+};
+
+function slotView(startsAt: Date): DaySlot {
+	return {
+		startsAt: startsAt.toISOString(),
+		endsAt: new Date(startsAt.getTime() + SESSION_MINUTES * 60_000).toISOString(),
+	};
 }
 
 export async function availableSlots(input: {
 	databaseUrl: string;
 	serviceId: string;
 	dateIso: string;
-}): Promise<{ startsAt: string; endsAt: string }[]> {
+}): Promise<DayAvailability> {
 	return withDb(input.databaseUrl, async (db) => {
+	const empty = { slots: [], reserved: [], held: [], dayFull: false, closed: true };
 	const [service] = await db
 		.select()
 		.from(services)
 		.where(eq(services.id, input.serviceId))
 		.limit(1);
-	if (!service?.bookingEnabled || !service.durationMinutes) return [];
+	if (!service?.bookingEnabled || !service.durationMinutes) return empty;
 
 	const rules = await db.select().from(availabilityRules);
 	const day = input.dateIso;
 	const blockedDays = await db.select().from(blockedDates);
 	if (blockedDays.some((row) => row.startsOn <= day && row.endsOn >= day)) {
-		return [];
+		return empty;
 	}
 
-	const dayStart = new Date(`${day}T00:00:00.000Z`);
-	const dayEnd = new Date(`${day}T23:59:59.000Z`);
+	const dayStart = atCairo(day, 0);
+	const dayEnd = atCairo(day, 24 * 60);
 	const busyRows = await db
 		.select()
 		.from(appointments)
@@ -68,30 +99,29 @@ export async function availableSlots(input: {
 				or(
 					eq(appointments.status, "pending_approval"),
 					eq(appointments.status, "confirmed"),
+					eq(appointments.status, "rescheduled"),
 				),
 			),
 		);
+	const busy = busyRows.map((row) => ({ startsAt: row.startsAt, endsAt: row.endsAt }));
+	const weekdays = rules.filter((rule) => rule.isActive).map((rule) => rule.weekday);
+	const hours = studioDayHours({ dateIso: day, weekdays });
+	if (!hours.length) return { slots: [], reserved: [], held: [], dayFull: false, closed: true };
 
-	const slots = generateSlots({
-		dateIso: day,
-		timezoneOffsetMinutes: 120,
-		durationMinutes: service.durationMinutes,
-		bufferBeforeMinutes: service.bufferBeforeMinutes,
-		bufferAfterMinutes: service.bufferAfterMinutes,
-		stepMinutes: 30,
-		rules: rules.map((rule) => ({
-			weekday: rule.weekday,
-			startLocal: String(rule.startLocal).slice(0, 5),
-			endLocal: String(rule.endLocal).slice(0, 5),
-			isActive: rule.isActive,
-		})),
-		blocked: busyRows.map((row) => ({ startsAt: row.startsAt, endsAt: row.endsAt })),
-	});
+	const reserved = hours.filter((startsAt) =>
+		busy.some((item) =>
+			overlaps(startsAt, new Date(startsAt.getTime() + SESSION_MINUTES * 60_000), item.startsAt, item.endsAt),
+		),
+	);
+	const slots = studioSlots({ dateIso: day, weekdays, busy });
 
-	return slots.map((startsAt) => ({
-		startsAt: startsAt.toISOString(),
-		endsAt: new Date(startsAt.getTime() + service.durationMinutes! * 60_000).toISOString(),
-	}));
+	return {
+		slots: slots.map(slotView),
+		reserved: reserved.map(slotView),
+		held: studioHeldHours(day).map(slotView),
+		dayFull: slots.length === 0 && reserved.length > 0,
+		closed: false,
+	};
 	});
 }
 
@@ -168,12 +198,15 @@ export async function createBooking(input: CreateBookingInput): Promise<{
 		}
 
 		const startsAt = new Date(input.startsAt);
-		const endsAt = new Date(startsAt.getTime() + service.duration_minutes * 60_000);
+		if (!isCustomerBookableSlot(startsAt)) {
+			throw Object.assign(new Error("slot_unavailable"), { code: "slot_unavailable" });
+		}
+		const endsAt = new Date(startsAt.getTime() + SESSION_MINUTES * 60_000);
 		const key = slotKey(startsAt);
 
 		const busy = await client.query(
 			`select id from appointments
-			 where status in ('pending_approval', 'confirmed')
+			 where status in ('pending_approval', 'confirmed', 'rescheduled')
 			 and tstzrange(starts_at, ends_at, '[)') && tstzrange($1::timestamptz, $2::timestamptz, '[)')
 			 for update`,
 			[startsAt.toISOString(), endsAt.toISOString()],
@@ -201,7 +234,12 @@ export async function createBooking(input: CreateBookingInput): Promise<{
 			);
 		}
 
-		const ref = publicRef();
+		const ref = await allocatePublicRef(async (candidate) => {
+			const hit = await client.query(`select 1 from appointments where public_ref = $1 limit 1`, [
+				candidate,
+			]);
+			return hit.rows.length > 0;
+		});
 		const token = randomToken();
 		const tokenHash = await sha256Hex(token);
 
@@ -262,7 +300,7 @@ export async function createBooking(input: CreateBookingInput): Promise<{
 }
 
 function digitsOnly(value: string) {
-	return value.replace(/\D/g, "");
+	return phoneDigits(value);
 }
 
 export type PublicAppointmentView = {
@@ -274,7 +312,32 @@ export type PublicAppointmentView = {
 	serviceNameEn: string;
 	customerName: string;
 	location: { cityEn: string; cityAr: string; labelEn: string; labelAr: string };
+	reschedule: PublicReschedule | null;
 };
+
+function presentAppointment(row: {
+	publicRef: string;
+	status: string;
+	startsAt: string | Date;
+	endsAt: string | Date;
+	serviceNameAr: string;
+	serviceNameEn: string;
+	customerName: string;
+	notes?: string | null;
+}): PublicAppointmentView {
+	const reschedule = publicReschedule(row.notes);
+	return {
+		publicRef: row.publicRef,
+		status: reschedule ? "rescheduled" : row.status,
+		startsAt: new Date(row.startsAt).toISOString(),
+		endsAt: new Date(row.endsAt).toISOString(),
+		serviceNameAr: row.serviceNameAr,
+		serviceNameEn: row.serviceNameEn,
+		customerName: row.customerName,
+		location: STUDIO_LOCATION,
+		reschedule,
+	};
+}
 
 export async function lookupBooking(input: {
 	databaseUrl: string;
@@ -285,33 +348,26 @@ export async function lookupBooking(input: {
 		const ref = input.publicRef.trim();
 		const phoneDigits = digitsOnly(input.phone);
 		if (!ref || phoneDigits.length < 8) return null;
+		const candidates = [ref.toLowerCase()];
+		if (/^\d{1,4}$/.test(ref)) candidates.push(ref.padStart(4, "0"));
 		const result = await client.query(
 			`select a.public_ref as "publicRef", a.status, a.starts_at as "startsAt", a.ends_at as "endsAt",
-				s.name_ar as "serviceNameAr", s.name_en as "serviceNameEn",
+				a.notes, s.name_ar as "serviceNameAr", s.name_en as "serviceNameEn",
 				c.display_name as "customerName", c.phone
 			 from appointments a
 			 join services s on s.id = a.service_id
 			 join customers c on c.id = a.customer_id
-			 where lower(a.public_ref) = lower($1)
+			 where lower(a.public_ref) = any($1::text[])
 			 limit 1`,
-			[ref],
+			[candidates],
 		);
 		const row = result.rows[0] as
-			| (PublicAppointmentView & { phone: string | null })
+			| (PublicAppointmentView & { phone: string | null; notes: string | null })
 			| undefined;
 		if (!row?.phone) return null;
 		const stored = digitsOnly(row.phone);
 		if (!stored.endsWith(phoneDigits.slice(-9)) && stored !== phoneDigits) return null;
-		return {
-			publicRef: row.publicRef,
-			status: row.status,
-			startsAt: new Date(row.startsAt).toISOString(),
-			endsAt: new Date(row.endsAt).toISOString(),
-			serviceNameAr: row.serviceNameAr,
-			serviceNameEn: row.serviceNameEn,
-			customerName: row.customerName,
-			location: STUDIO_LOCATION,
-		};
+		return presentAppointment(row);
 	});
 }
 
@@ -323,7 +379,7 @@ export async function bookingStatusByToken(input: {
 		const hash = await sha256Hex(input.rawToken);
 		const result = await client.query(
 			`select a.public_ref as "publicRef", a.status, a.starts_at as "startsAt", a.ends_at as "endsAt",
-				s.name_ar as "serviceNameAr", s.name_en as "serviceNameEn",
+				a.notes, s.name_ar as "serviceNameAr", s.name_en as "serviceNameEn",
 				c.display_name as "customerName"
 			 from booking_access_tokens t
 			 join appointments a on a.id = t.appointment_id
@@ -333,14 +389,9 @@ export async function bookingStatusByToken(input: {
 			 limit 1`,
 			[hash],
 		);
-		const row = result.rows[0] as PublicAppointmentView | undefined;
+		const row = result.rows[0] as (PublicAppointmentView & { notes?: string | null }) | undefined;
 		if (!row) return null;
-		return {
-			...row,
-			startsAt: new Date(row.startsAt).toISOString(),
-			endsAt: new Date(row.endsAt).toISOString(),
-			location: STUDIO_LOCATION,
-		};
+		return presentAppointment(row);
 	});
 }
 
@@ -394,10 +445,13 @@ export async function mutateBooking(input: {
 			throw Object.assign(new Error("service_not_bookable"), { code: "service_not_bookable" });
 		}
 		const startsAt = new Date(input.startsAt);
-		const endsAt = new Date(startsAt.getTime() + duration * 60_000);
+		if (!isCustomerBookableSlot(startsAt)) {
+			throw Object.assign(new Error("slot_unavailable"), { code: "slot_unavailable" });
+		}
+		const endsAt = new Date(startsAt.getTime() + SESSION_MINUTES * 60_000);
 		const busy = await client.query(
 			`select id from appointments
-			 where id <> $1 and status in ('pending_approval', 'confirmed')
+			 where id <> $1 and status in ('pending_approval', 'confirmed', 'rescheduled')
 			 and tstzrange(starts_at, ends_at, '[)') && tstzrange($2::timestamptz, $3::timestamptz, '[)')`,
 			[row.appointment_id, startsAt.toISOString(), endsAt.toISOString()],
 		);
@@ -437,5 +491,89 @@ export async function mutateBooking(input: {
 		}
 		throw error;
 	}
+	});
+}
+
+export async function joinWaitlist(input: {
+	databaseUrl: string;
+	serviceId: string;
+	dateIso: string;
+	name: string;
+	phone: string;
+	email?: string;
+	locale: "ar" | "en";
+}): Promise<{ ok: true; already: boolean }> {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(input.dateIso)) {
+		throw Object.assign(new Error("invalid_date"), { code: "invalid_date" });
+	}
+	const day = await availableSlots({
+		databaseUrl: input.databaseUrl,
+		serviceId: input.serviceId,
+		dateIso: input.dateIso,
+	});
+	if (!day.dayFull) {
+		throw Object.assign(new Error("day_not_full"), { code: "day_not_full" });
+	}
+
+	return withPg(input.databaseUrl, async (client) => {
+		try {
+			await client.query("BEGIN");
+			const found = await client.query(`select id from customers where phone = $1 limit 1`, [
+				input.phone,
+			]);
+			let customerId = found.rows[0]?.id as string | undefined;
+			if (!customerId) {
+				const inserted = await client.query(
+					`insert into customers (display_name, phone, email, locale, acquisition_source)
+					 values ($1, $2, $3, $4, 'waitlist')
+					 returning id`,
+					[input.name, input.phone, input.email ?? null, input.locale],
+				);
+				customerId = inserted.rows[0].id as string;
+			} else {
+				await client.query(
+					`update customers
+					 set display_name = $2, email = coalesce($3, email), updated_at = now()
+					 where id = $1`,
+					[customerId, input.name, input.email ?? null],
+				);
+			}
+			const existing = await client.query(
+				`select id from waitlist
+				 where customer_id = $1 and service_id = $2 and preferred_window = $3 and status = 'waiting'
+				 limit 1`,
+				[customerId, input.serviceId, input.dateIso],
+			);
+			if (existing.rows[0]) {
+				await client.query("COMMIT");
+				return { ok: true as const, already: true };
+			}
+			const inserted = await client.query(
+				`insert into waitlist (customer_id, service_id, preferred_window, status)
+				 values ($1, $2, $3, 'waiting')
+				 returning id`,
+				[customerId, input.serviceId, input.dateIso],
+			);
+			await client.query("COMMIT");
+			await enqueueNotification(input.databaseUrl, {
+				kind: "waitlist_joined",
+				channel: "email",
+				idempotencyKey: `waitlist:${inserted.rows[0].id}:joined`,
+				payload: {
+					waitlistId: inserted.rows[0].id,
+					serviceId: input.serviceId,
+					dateIso: input.dateIso,
+					email: input.email ?? null,
+				},
+			});
+			return { ok: true as const, already: false };
+		} catch (error) {
+			try {
+				await client.query("ROLLBACK");
+			} catch {
+				/* already closed */
+			}
+			throw error;
+		}
 	});
 }

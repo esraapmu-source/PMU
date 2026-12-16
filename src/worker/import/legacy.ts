@@ -1,6 +1,7 @@
 import { withPg } from "../db/client";
 import { sha256Hex } from "../crypto/tokens";
 import { egpToPiasters } from "../../shared/catalog";
+import { phoneDigits } from "../../shared/phone";
 
 export type MappedImportRow = {
 	rowNumber: number;
@@ -28,7 +29,7 @@ export async function fingerprintRow(row: MappedImportRow): Promise<string> {
 	return sha256Hex(
 		JSON.stringify({
 			displayName: row.displayName.trim().toLowerCase(),
-			phone: row.phone?.replace(/\D/g, "") ?? "",
+			phone: phoneDigits(row.phone ?? ""),
 			serviceSlug: row.serviceSlug ?? "",
 			treatmentDate: row.treatmentDate ?? "",
 			treatmentTime: row.treatmentTime ?? "",
@@ -142,15 +143,16 @@ export async function applyBatch(input: {
 				);
 				continue;
 			}
+			const importedPhone = row.phone ? phoneDigits(row.phone) : null;
 			const customer = await client.query(`select id from customers where phone = $1 limit 1`, [
-				row.phone ?? null,
+				importedPhone,
 			]);
 			let customerId = customer.rows[0]?.id as string | undefined;
 			if (!customerId) {
 				const created = await client.query(
 					`insert into customers (display_name, phone, email, locale, notes, acquisition_source)
 					 values ($1,$2,$3,'ar',$4,'import') returning id`,
-					[row.displayName, row.phone ?? null, row.email ?? null, row.notes ?? null],
+					[row.displayName, importedPhone, row.email ?? null, row.notes ?? null],
 				);
 				customerId = created.rows[0].id as string;
 			}

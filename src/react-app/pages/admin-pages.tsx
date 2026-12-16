@@ -13,7 +13,7 @@ export function AdminOverviewPage() {
 				<p className="mt-2 text-deep-brown/70">{t("admin.subtitle")}</p>
 				<p className="mt-2 text-sm text-deep-brown/60">{t("admin.signInHint")}</p>
 			</div>
-			<div className="rounded-2xl border border-nude bg-white/50 p-5">
+			<div className="rounded-2xl border border-rose-brown/25 bg-white p-5 shadow-sm">
 				<h2 className="text-sm uppercase tracking-wide text-rose-brown">
 					{t("admin.health")}
 				</h2>

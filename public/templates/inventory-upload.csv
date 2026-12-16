@@ -1,4 +1,4 @@
-sku,name,quantityOnHand
-PIGMENT-BROWN-01,Brown pigment bottle,12
-NEEDLE-18U,18U microblading needles,40
-NUMB-CREAM,Numbing cream tube,8
+sku,name,quantityOnHand,unit,unitCostEgp
+PIGMENT-BROWN-01,Brown pigment bottle,12,ml,150
+NEEDLE-18U,18U microblading needles,40,pcs,25
+NUMB-CREAM,Numbing cream tube,8,pcs,80

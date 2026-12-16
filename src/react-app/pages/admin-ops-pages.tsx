@@ -5,7 +5,12 @@ import { Link, useNavigate, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { adminJson, egpFromPiasters } from "@/lib/admin-api";
+import { publicServiceImage } from "../../shared/service-images";
+import { normalizePhone } from "../../shared/phone";
 import { parseSpreadsheet } from "@/lib/spreadsheet";
+import { AdminSection, adminInputClass } from "@/components/admin-section";
+import { serviceColor } from "../../shared/service-colors";
+import { AdminCreateFold, AdminRowFold } from "@/components/admin-fold";
 
 function useToken() {
 	const { getToken } = useAuth();
@@ -69,13 +74,20 @@ export function AdminPassportPage() {
 	const [q, setQ] = useState("");
 	const [name, setName] = useState("");
 	const [phone, setPhone] = useState("");
+	const [email, setEmail] = useState("");
 	const [notes, setNotes] = useState("");
 	const [error, setError] = useState("");
 	const query = useQuery({
 		queryKey: ["customers", q],
 		queryFn: () =>
 			adminJson<{
-				customers: Array<{ id: string; displayName: string; phone: string | null; notes: string | null }>;
+				customers: Array<{
+					id: string;
+					displayName: string;
+					phone: string | null;
+					email: string | null;
+					notes: string | null;
+				}>;
 			}>(`/api/admin/customers?q=${encodeURIComponent(q)}`, getToken),
 	});
 	const create = useMutation({
@@ -85,6 +97,7 @@ export function AdminPassportPage() {
 				body: JSON.stringify({
 					displayName: name.trim(),
 					phone: phone.trim(),
+					email: email.trim() || undefined,
 					notes: notes.trim() || undefined,
 					acquisitionSource: "legacy",
 				}),
@@ -92,6 +105,7 @@ export function AdminPassportPage() {
 		onSuccess: (data) => {
 			setName("");
 			setPhone("");
+			setEmail("");
 			setNotes("");
 			setError("");
 			void queryClient.invalidateQueries({ queryKey: ["customers"] });
@@ -104,22 +118,26 @@ export function AdminPassportPage() {
 	});
 	return (
 		<section className="space-y-4">
-			<h1 className="font-serif text-4xl">{t("admin.passport")}</h1>
-			<p className="text-sm text-deep-brown/70">{t("admin.passportHelp")}</p>
+			<h1 className="font-serif text-4xl">{t("admin.customers")}</h1>
+			<p className="text-sm text-deep-brown/70">{t("admin.clientsHelp")}</p>
 			<input
 				className={inputClass}
 				placeholder={t("admin.searchCustomers")}
 				value={q}
 				onChange={(event) => setQ(event.target.value)}
 			/>
-			<div className="rounded-2xl border border-nude bg-white/55 p-4">
-				<h2 className="mb-3 font-medium">{t("admin.addOldCustomer")}</h2>
+			<AdminCreateFold label={t("admin.addClient")}>
+			<div className="rounded-2xl border border-rose-brown/25 bg-white p-4 shadow-sm">
 				<form
 					className="grid gap-3 md:grid-cols-2"
 					onSubmit={(event) => {
 						event.preventDefault();
 						if (!name.trim() || !phone.trim()) {
 							setError(t("admin.customerRequired"));
+							return;
+						}
+						if (!normalizePhone(phone)) {
+							setError(t("book.phoneDigits"));
 							return;
 						}
 						create.mutate();
@@ -139,6 +157,12 @@ export function AdminPassportPage() {
 						placeholder={t("book.phone")}
 						required
 					/>
+					<input
+						className={inputClass}
+						value={email}
+						onChange={(e) => setEmail(e.target.value)}
+						placeholder={t("book.email")}
+					/>
 					<textarea
 						className={`${inputClass} md:col-span-2`}
 						rows={2}
@@ -148,24 +172,29 @@ export function AdminPassportPage() {
 					/>
 					<div className="md:col-span-2 flex flex-wrap items-center gap-3">
 						<Button type="submit" disabled={create.isPending}>
-							{t("admin.createAndAddHistory")}
+							{t("admin.createClient")}
 						</Button>
-						<Link to="/admin/import" className="text-sm underline">
-							{t("admin.bulkImportLink")}
-						</Link>
 					</div>
 					{error ? <p className="md:col-span-2 text-sm text-rose-brown">{error}</p> : null}
 				</form>
 			</div>
+			</AdminCreateFold>
 			<ul className="space-y-2">
 				{(query.data?.customers ?? []).map((customer) => (
 					<li key={customer.id}>
 						<Link
-							className="block rounded-xl border border-nude bg-white/50 px-3 py-2 hover:bg-nude/30"
+							className="block rounded-xl border border-rose-brown/25 bg-white px-4 py-3 shadow-sm hover:bg-nude/30"
 							to={`/admin/customers/${customer.id}`}
 						>
 							<span className="font-medium">{customer.displayName}</span>
 							<span className="ms-2 text-sm text-deep-brown/65">{customer.phone}</span>
+							{customer.email ? (
+								<span className="ms-2 text-sm text-deep-brown/55">{customer.email}</span>
+							) : null}
+							{customer.notes ? (
+								<p className="mt-1 text-sm text-deep-brown/60">{customer.notes}</p>
+							) : null}
+							<p className="mt-1 text-xs underline">{t("admin.openProfile")}</p>
 						</Link>
 					</li>
 				))}
@@ -215,36 +244,80 @@ export function AdminCustomerDetailPage() {
 				};
 				history: HistoryRow[];
 				payments: PaymentRow[];
+				plans: Array<{
+					id: string;
+					serviceId: string;
+					includedSessionCount: number;
+					sessionsDone: number;
+					status: string;
+					serviceNameAr: string;
+					serviceNameEn: string;
+				}>;
+				reminders: Array<{
+					id: string;
+					dueAt: string;
+					status: string;
+					channel: string;
+					messageKey: string | null;
+				}>;
 			}>(`/api/admin/customers/${id}`, getToken),
 	});
 	const services = useQuery({
 		queryKey: ["admin-services"],
 		queryFn: () =>
 			adminJson<{
-				services: Array<{ id: string; nameEn: string; nameAr: string; currentPricePiasters: number }>;
+				services: Array<{
+					id: string;
+					slug: string;
+					nameEn: string;
+					nameAr: string;
+					color: string;
+					currentPricePiasters: number;
+				}>;
 			}>("/api/admin/services", getToken),
 	});
 
 	const [notes, setNotes] = useState<string | null>(null);
+	const [displayName, setDisplayName] = useState<string | null>(null);
+	const [phone, setPhone] = useState<string | null>(null);
+	const [email, setEmail] = useState<string | null>(null);
 	const [serviceId, setServiceId] = useState("");
 	const [visitDate, setVisitDate] = useState("");
-	const [visitTime, setVisitTime] = useState("14:00");
+	const [visitTime, setVisitTime] = useState("15:00");
 	const [priceEgp, setPriceEgp] = useState("");
 	const [paidEgp, setPaidEgp] = useState("");
 	const [payMethod, setPayMethod] = useState("cash");
 	const [visitNotes, setVisitNotes] = useState("");
 	const [formError, setFormError] = useState("");
+	const [planServiceId, setPlanServiceId] = useState("");
+	const [planSessions, setPlanSessions] = useState("2");
+	const [planStarts, setPlanStarts] = useState(["", ""]);
+	const [planError, setPlanError] = useState("");
+	const [followDue, setFollowDue] = useState("");
+	const [followKind, setFollowKind] = useState("aftercare");
 
 	const customer = query.data?.customer;
 	const noteValue = notes ?? customer?.notes ?? "";
 
-	const saveNotes = useMutation({
-		mutationFn: () =>
-			adminJson(`/api/admin/customers/${id}`, getToken, {
+	const saveProfile = useMutation({
+		mutationFn: () => {
+			const rawPhone = (phone ?? customer?.phone ?? "").trim();
+			const normalizedPhone = rawPhone ? normalizePhone(rawPhone) : null;
+			if (rawPhone && !normalizedPhone) throw new Error(t("book.phoneDigits"));
+			return adminJson(`/api/admin/customers/${id}`, getToken, {
 				method: "PATCH",
-				body: JSON.stringify({ notes: noteValue }),
-			}),
-		onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["customer", id] }),
+				body: JSON.stringify({
+					displayName: (displayName ?? customer?.displayName ?? "").trim(),
+					phone: normalizedPhone,
+					email: (email ?? customer?.email ?? "").trim() || null,
+					notes: noteValue,
+				}),
+			});
+		},
+		onSuccess: () => {
+			void queryClient.invalidateQueries({ queryKey: ["customer", id] });
+			void queryClient.invalidateQueries({ queryKey: ["customers"] });
+		},
 	});
 
 	const addHistory = useMutation({
@@ -274,44 +347,302 @@ export function AdminCustomerDetailPage() {
 			setVisitNotes("");
 			setFormError("");
 			void queryClient.invalidateQueries({ queryKey: ["customer", id] });
+			void queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
+			void queryClient.invalidateQueries({ queryKey: ["admin-payments"] });
+			void queryClient.invalidateQueries({ queryKey: ["reports"] });
+			void queryClient.invalidateQueries({ queryKey: ["calendar"] });
 		},
 		onError: (err) => setFormError(err instanceof Error ? err.message : "failed"),
+	});
+
+	const startTreatment = useMutation({
+		mutationFn: () => {
+			const count = Number(planSessions) || 1;
+			if (planStarts.length !== count || planStarts.some((value) => !value)) {
+				throw new Error(t("admin.sessionDatesRequired"));
+			}
+			return adminJson("/api/admin/plans", getToken, {
+				method: "POST",
+				body: JSON.stringify({
+					customerId: id,
+					serviceId: planServiceId,
+					includedSessionCount: count,
+					sessionStarts: planStarts.map((value) => new Date(`${value}:00+02:00`).toISOString()),
+				}),
+			});
+		},
+		onSuccess: () => {
+			setPlanServiceId("");
+			setPlanError("");
+			void queryClient.invalidateQueries({ queryKey: ["customer", id] });
+			void queryClient.invalidateQueries({ queryKey: ["admin-plans"] });
+			void queryClient.invalidateQueries({ queryKey: ["calendar"] });
+		},
+		onError: (err) => {
+			const message = err instanceof Error ? err.message : "";
+			setPlanError(
+				message.includes("409")
+					? t("admin.slotTaken")
+					: message.includes("400")
+						? t("admin.slotUnavailable")
+						: message || t("admin.sessionDatesRequired"),
+			);
+		},
+	});
+
+	const addFollowup = useMutation({
+		mutationFn: () =>
+			adminJson("/api/admin/follow-ups", getToken, {
+				method: "POST",
+				body: JSON.stringify({
+					customerId: id,
+					dueAt: new Date(followDue).toISOString(),
+					channel: "whatsapp",
+					messageKey: followKind,
+				}),
+			}),
+		onSuccess: () => {
+			setFollowDue("");
+			void queryClient.invalidateQueries({ queryKey: ["customer", id] });
+			void queryClient.invalidateQueries({ queryKey: ["admin-followups"] });
+			void queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
+			void queryClient.invalidateQueries({ queryKey: ["calendar"] });
+		},
 	});
 
 	if (query.isPending) return <p>{t("admin.loading")}</p>;
 	if (!customer) return <p>{t("admin.empty")}</p>;
 
 	return (
-		<section className="space-y-6">
-			<div>
+		<section className="space-y-8">
+			<div className="rounded-2xl border border-rose-brown/25 bg-white px-5 py-5 shadow-sm">
 				<Link to="/admin/customers" className="text-sm underline">
 					{t("admin.customers")}
 				</Link>
 				<h1 className="mt-2 font-serif text-4xl">{customer.displayName}</h1>
-				<p className="text-sm text-deep-brown/70">
-					{customer.phone}
-					{customer.email ? ` · ${customer.email}` : ""}
-				</p>
+				<p className="mt-1 text-sm text-deep-brown/70">{t("admin.clientProfileHelp")}</p>
 			</div>
 
-			<div className="rounded-2xl border border-nude bg-white/55 p-4 space-y-2">
-				<label className="block text-sm text-deep-brown/70">{t("admin.notes")}</label>
-				<textarea
-					className={inputClass}
-					rows={3}
-					value={noteValue}
-					onChange={(e) => setNotes(e.target.value)}
-				/>
-				<Button type="button" variant="outline" onClick={() => saveNotes.mutate()} disabled={saveNotes.isPending}>
-					{t("admin.saveNotes")}
+			<AdminSection tone="client" title={t("admin.clientDetails")}>
+				<div className="grid gap-4 md:grid-cols-2">
+					<label className="block text-sm">
+						{t("book.name")}
+						<input
+							className={`${adminInputClass} mt-1`}
+							value={displayName ?? customer.displayName}
+							onChange={(e) => setDisplayName(e.target.value)}
+						/>
+					</label>
+					<label className="block text-sm">
+						{t("book.phone")}
+						<input
+							className={`${adminInputClass} mt-1`}
+							value={phone ?? customer.phone ?? ""}
+							onChange={(e) => setPhone(e.target.value)}
+						/>
+					</label>
+					<label className="block text-sm md:col-span-2">
+						{t("book.email")}
+						<input
+							className={`${adminInputClass} mt-1`}
+							value={email ?? customer.email ?? ""}
+							onChange={(e) => setEmail(e.target.value)}
+						/>
+					</label>
+				</div>
+				<label className="block text-sm">
+					{t("admin.notes")}
+					<textarea
+						className={`${adminInputClass} mt-1`}
+						rows={3}
+						value={noteValue}
+						onChange={(e) => setNotes(e.target.value)}
+					/>
+				</label>
+				<Button type="button" variant="outline" onClick={() => saveProfile.mutate()} disabled={saveProfile.isPending}>
+					{t("admin.saveClient")}
 				</Button>
-			</div>
+				{saveProfile.isError ? (
+					<p className="text-sm text-rose-brown">
+						{saveProfile.error instanceof Error ? saveProfile.error.message : t("book.phoneDigits")}
+					</p>
+				) : null}
+			</AdminSection>
 
-			<div className="rounded-2xl border border-nude bg-white/55 p-4 space-y-3">
-				<h2 className="font-medium">{t("admin.addHistoryVisit")}</h2>
-				<p className="text-sm text-deep-brown/65">{t("admin.addHistoryHelp")}</p>
+			<AdminSection
+				tone="treatment"
+				title={t("admin.treatments")}
+				help={t("admin.treatmentSectionHelp")}
+				action={
+					<Link to="/admin/treatments">{t("admin.openTreatments")}</Link>
+				}
+			>
+				<AdminCreateFold label={t("admin.startTreatment")}>
 				<form
-					className="grid gap-3 md:grid-cols-2"
+					className="grid gap-4 md:grid-cols-2"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (planServiceId) startTreatment.mutate();
+					}}
+				>
+					<label className="block text-sm">
+						{t("admin.selectService")}
+						<select
+							className={`${adminInputClass} mt-1`}
+							value={planServiceId}
+							onChange={(e) => setPlanServiceId(e.target.value)}
+							required
+						>
+							<option value="">{t("admin.selectService")}</option>
+							{(services.data?.services ?? []).map((service) => (
+								<option key={service.id} value={service.id}>
+									{i18n.language === "ar" ? service.nameAr : service.nameEn}
+								</option>
+							))}
+						</select>
+					</label>
+					<label className="block text-sm">
+						{t("admin.includedSessions")}
+						<input
+							className={`${adminInputClass} mt-1`}
+							type="number"
+							min={1}
+							value={planSessions}
+							onChange={(e) => {
+								const next = e.target.value;
+								setPlanSessions(next);
+								const count = Math.min(12, Math.max(1, Number(next) || 1));
+								setPlanStarts((current) => Array.from({ length: count }, (_, index) => current[index] ?? ""));
+							}}
+						/>
+					</label>
+					{planStarts.map((value, index) => (
+						<label key={index} className="block text-sm">
+							{t("admin.session")} {index + 1}
+							<input
+								className={`${adminInputClass} mt-1`}
+								type="datetime-local"
+								value={value}
+								onChange={(e) =>
+									setPlanStarts((current) =>
+										current.map((item, itemIndex) => (itemIndex === index ? e.target.value : item)),
+									)
+								}
+								required
+							/>
+						</label>
+					))}
+					<div className="md:col-span-2">
+						<Button type="submit" disabled={startTreatment.isPending}>
+							{t("admin.startTreatment")}
+						</Button>
+					</div>
+					{planError ? <p className="text-sm text-rose-brown md:col-span-2">{planError}</p> : null}
+				</form>
+				</AdminCreateFold>
+				{(query.data?.plans ?? []).length === 0 ? (
+					<p className="rounded-xl border border-dashed border-rose-brown/30 bg-[#faf6f3] px-4 py-3 text-sm text-deep-brown/70">
+						{t("admin.noTreatments")}
+					</p>
+				) : (
+					<ul className="space-y-2">
+						{(query.data?.plans ?? []).map((plan) => {
+							const service = services.data?.services.find((item) => item.id === plan.serviceId);
+							const color = serviceColor(service?.slug ?? "service", service?.color);
+							return (
+								<li
+									key={plan.id}
+									className="rounded-xl border border-rose-brown/20 border-s-4 bg-[#faf6f3] px-4 py-3 text-sm"
+									style={{ borderInlineStartColor: color }}
+								>
+									<p className="font-medium" style={{ color }}>
+										{i18n.language === "ar" ? plan.serviceNameAr : plan.serviceNameEn}
+									</p>
+									<p className="mt-1 text-deep-brown/70">
+										{plan.sessionsDone}/{plan.includedSessionCount} {t("admin.sessions")} ·{" "}
+										{t(`admin.planStatus.${plan.status}`, { defaultValue: plan.status })}
+									</p>
+								</li>
+							);
+						})}
+					</ul>
+				)}
+			</AdminSection>
+
+			<AdminSection tone="followup" title={t("admin.followups")} help={t("admin.followupsHelp")}>
+				<AdminCreateFold label={t("admin.addFollowup")}>
+				<form
+					className="grid gap-4 md:grid-cols-2"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (followDue) addFollowup.mutate();
+					}}
+				>
+					<label className="block text-sm">
+						{t("admin.followupWhen")}
+						<input
+							className={`${adminInputClass} mt-1`}
+							type="datetime-local"
+							value={followDue}
+							onChange={(e) => setFollowDue(e.target.value)}
+							required
+						/>
+					</label>
+					<label className="block text-sm">
+						{t("admin.followupPurpose")}
+						<select
+							className={`${adminInputClass} mt-1`}
+							value={followKind}
+							onChange={(e) => setFollowKind(e.target.value)}
+						>
+							{(["aftercare", "checkin", "payment", "other"] as const).map((kind) => (
+								<option key={kind} value={kind}>
+									{t(`admin.followupKind.${kind}`)}
+								</option>
+							))}
+						</select>
+					</label>
+					<div className="md:col-span-2">
+						<Button type="submit" disabled={addFollowup.isPending}>
+							{t("admin.addFollowup")}
+						</Button>
+					</div>
+				</form>
+				</AdminCreateFold>
+				{(query.data?.reminders ?? []).length === 0 ? (
+					<p className="rounded-xl border border-dashed border-[#8A7340]/40 bg-[#fbf7ef] px-4 py-3 text-sm text-deep-brown/70">
+						{t("admin.noFollowups")}
+					</p>
+				) : (
+					<ul className="space-y-2">
+						{(query.data?.reminders ?? []).map((row) => (
+							<li
+								key={row.id}
+								className="rounded-xl border border-[#8A7340]/25 border-s-4 border-s-[#8A7340] bg-[#fbf7ef] px-4 py-3 text-sm"
+							>
+								<p className="font-medium">
+									{new Date(row.dueAt).toLocaleString(i18n.language === "ar" ? "ar-EG" : "en-GB", {
+										numberingSystem: "latn",
+									})}
+								</p>
+								<p className="mt-1 text-deep-brown/70">
+									{row.channel}
+									{row.messageKey
+										? ` · ${t(`admin.followupKind.${row.messageKey}`, { defaultValue: row.messageKey })}`
+										: ""}
+									{" · "}
+									{t(`admin.followupStatus.${row.status}`, { defaultValue: row.status })}
+								</p>
+							</li>
+						))}
+					</ul>
+				)}
+			</AdminSection>
+
+			<AdminSection tone="visit" title={t("admin.addHistoryVisit")} help={t("admin.addHistoryHelp")}>
+				<AdminCreateFold label={t("admin.addHistoryVisit")}>
+				<form
+					className="grid gap-4 md:grid-cols-2"
 					onSubmit={(e) => {
 						e.preventDefault();
 						if (!serviceId || !visitDate || !visitTime) {
@@ -322,7 +653,7 @@ export function AdminCustomerDetailPage() {
 					}}
 				>
 					<select
-						className={inputClass}
+						className={adminInputClass}
 						value={serviceId}
 						onChange={(e) => {
 							setServiceId(e.target.value);
@@ -342,21 +673,21 @@ export function AdminCustomerDetailPage() {
 						))}
 					</select>
 					<input
-						className={inputClass}
+						className={adminInputClass}
 						type="date"
 						value={visitDate}
 						onChange={(e) => setVisitDate(e.target.value)}
 						required
 					/>
 					<input
-						className={inputClass}
+						className={adminInputClass}
 						type="time"
 						value={visitTime}
 						onChange={(e) => setVisitTime(e.target.value)}
 						required
 					/>
 					<input
-						className={inputClass}
+						className={adminInputClass}
 						type="number"
 						step="0.01"
 						min="0"
@@ -365,7 +696,7 @@ export function AdminCustomerDetailPage() {
 						onChange={(e) => setPriceEgp(e.target.value)}
 					/>
 					<input
-						className={inputClass}
+						className={adminInputClass}
 						type="number"
 						step="0.01"
 						min="0"
@@ -373,15 +704,15 @@ export function AdminCustomerDetailPage() {
 						value={paidEgp}
 						onChange={(e) => setPaidEgp(e.target.value)}
 					/>
-					<select className={inputClass} value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
+					<select className={adminInputClass} value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
 						{["cash", "instapay", "vodafone_cash", "bank_transfer", "card", "other"].map((m) => (
 							<option key={m} value={m}>
-								{m}
+								{t(`admin.payMethod.${m}`)}
 							</option>
 						))}
 					</select>
 					<textarea
-						className={`${inputClass} md:col-span-2`}
+						className={`${adminInputClass} md:col-span-2`}
 						rows={2}
 						placeholder={t("admin.visitNotes")}
 						value={visitNotes}
@@ -394,48 +725,48 @@ export function AdminCustomerDetailPage() {
 						{formError ? <p className="mt-2 text-sm text-rose-brown">{formError}</p> : null}
 					</div>
 				</form>
-			</div>
+				</AdminCreateFold>
+			</AdminSection>
 
-			<div className="space-y-2">
-				<h2 className="font-medium">{t("admin.visitHistory")}</h2>
+			<AdminSection tone="visit" title={t("admin.visitHistory")}>
 				{(query.data?.history ?? []).length === 0 ? (
 					<p className="text-sm text-deep-brown/60">{t("admin.noHistory")}</p>
 				) : (
 					<ul className="space-y-2">
 						{(query.data?.history ?? []).map((row) => (
-							<li key={row.id} className="rounded-xl border border-nude bg-white/50 p-3 text-sm">
+							<li key={row.id} className="rounded-xl border border-[#2F6F6A]/20 bg-[#f4faf9] p-3 text-sm">
 								<p className="font-medium">
 									{i18n.language === "ar" ? row.serviceNameAr : row.serviceNameEn}
 								</p>
 								<p className="text-deep-brown/70">
 									{new Date(row.startsAt).toLocaleString(i18n.language === "ar" ? "ar-EG" : "en-GB", {
 										timeZone: "Africa/Cairo",
+										numberingSystem: "latn",
 									})}{" "}
-									· {row.status} · {egpFromPiasters(row.unitPricePiasters)} EGP · {row.source}
+									· {t(`portal.status.${row.status}`, { defaultValue: row.status })} · {egpFromPiasters(row.unitPricePiasters)} {t("book.egp")} · {row.source}
 								</p>
 								{row.notes ? <p className="mt-1 text-deep-brown/60">{row.notes}</p> : null}
 							</li>
 						))}
 					</ul>
 				)}
-			</div>
+			</AdminSection>
 
-			<div className="space-y-2">
-				<h2 className="font-medium">{t("admin.paymentHistory")}</h2>
+			<AdminSection tone="payment" title={t("admin.paymentHistory")}>
 				{(query.data?.payments ?? []).length === 0 ? (
 					<p className="text-sm text-deep-brown/60">{t("admin.noPayments")}</p>
 				) : (
 					<ul className="space-y-2">
 						{(query.data?.payments ?? []).map((row) => (
-							<li key={row.id} className="rounded-xl border border-nude bg-white/50 p-3 text-sm">
-								{egpFromPiasters(row.amountPiasters)} EGP · {row.method} · {row.status}
+							<li key={row.id} className="rounded-xl border border-[#6B4C7A]/20 bg-[#f8f5fa] p-3 text-sm">
+								{egpFromPiasters(row.amountPiasters)} {t("book.egp")} · {t(`admin.payMethod.${row.method}`, { defaultValue: row.method })} · {t(`admin.payStatus.${row.status}`, { defaultValue: row.status })}
 								{row.collectedOn ? ` · ${row.collectedOn}` : ""}
 								{row.notes ? ` · ${row.notes}` : ""}
 							</li>
 						))}
 					</ul>
 				)}
-			</div>
+			</AdminSection>
 		</section>
 	);
 }
@@ -607,13 +938,47 @@ export function AdminGenericJsonPage({ path, titleKey }: { path: string; titleKe
 }
 
 export function BeforeAfterPage() {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
 	const getToken = useToken();
 	const queryClient = useQueryClient();
 	const [before, setBefore] = useState<string>();
 	const [after, setAfter] = useState<string>();
 	const [pos, setPos] = useState(50);
-	const [placement, setPlacement] = useState<"home" | "gallery" | "banner" | "service">("gallery");
+	const [placement, setPlacement] = useState<"home" | "gallery" | "banner">("gallery");
+	const services = useQuery({
+		queryKey: ["admin-services"],
+		queryFn: () =>
+			adminJson<{
+				services: Array<{
+					id: string;
+					slug: string;
+					nameAr: string;
+					nameEn: string;
+					imageKey: string | null;
+				}>;
+			}>("/api/admin/services", getToken),
+	});
+	const assignServicePhoto = async (serviceId: string, file: File) => {
+		const { prepareImage } = await import("@/lib/image-prepare");
+		const prepared = await prepareImage(file);
+		const form = new FormData();
+		form.set("file", prepared.file);
+		form.set("thumb", prepared.thumb);
+		form.set("storage", "public");
+		form.set("purpose", "service");
+		const token = await getToken();
+		const headers = new Headers();
+		if (token) headers.set("Authorization", `Bearer ${token}`);
+		const response = await fetch("/api/admin/media/upload", { method: "POST", headers, body: form });
+		if (!response.ok) throw new Error("upload_failed");
+		const json = (await response.json()) as { key: string };
+		await adminJson(`/api/admin/services/${serviceId}`, getToken, {
+			method: "PATCH",
+			body: JSON.stringify({ imageKey: json.key }),
+		});
+		void queryClient.invalidateQueries({ queryKey: ["admin-services"] });
+		void queryClient.invalidateQueries({ queryKey: ["admin-media-objects"] });
+	};
 	const objects = useQuery({
 		queryKey: ["admin-media-objects"],
 		queryFn: () =>
@@ -648,7 +1013,7 @@ export function BeforeAfterPage() {
 		form.set("file", prepared.file);
 		form.set("thumb", prepared.thumb);
 		form.set("storage", "public");
-		form.set("purpose", placement === "banner" ? "banner" : placement === "service" ? "service" : "other");
+		form.set("purpose", placement === "banner" ? "banner" : "other");
 		const token = await getToken();
 		const headers = new Headers();
 		if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -674,17 +1039,60 @@ export function BeforeAfterPage() {
 				<h1 className="font-serif text-4xl">{t("admin.photos")}</h1>
 				<p className="mt-2 text-sm text-deep-brown/70">{t("admin.photosHelp")}</p>
 			</div>
-			<div className="rounded-2xl border border-nude bg-white/55 p-4 space-y-3">
+			<div className="rounded-2xl border border-rose-brown/25 bg-white p-4 shadow-sm space-y-3">
+				<h2 className="font-medium">{t("admin.servicePhotos")}</h2>
+				<p className="text-sm text-deep-brown/70">{t("admin.servicePhotoWhere")}</p>
+				<ul className="grid gap-3 sm:grid-cols-2">
+					{(services.data?.services ?? []).map((service) => {
+						const image = publicServiceImage(service.imageKey, service.slug);
+						return (
+							<li key={service.id}>
+								<AdminRowFold
+									summary={
+										<div className="flex items-center gap-3 text-sm">
+											{image ? (
+												<img src={image} alt="" className="h-12 w-12 rounded-lg object-cover" />
+											) : (
+												<div className="h-12 w-12 rounded-lg bg-nude/40" />
+											)}
+											<p className="font-medium">
+												{i18n.language === "ar" ? service.nameAr : service.nameEn}
+											</p>
+										</div>
+									}
+								>
+									<p className="text-xs text-deep-brown/70">{t("admin.servicePhotoSlot")}</p>
+									<label className="inline-flex cursor-pointer underline">
+										{t("admin.replaceServicePhoto")}
+										<input
+											type="file"
+											accept="image/*"
+											className="sr-only"
+											onChange={(event) => {
+												const file = event.target.files?.[0];
+												event.target.value = "";
+												if (file) void assignServicePhoto(service.id, file);
+											}}
+										/>
+									</label>
+								</AdminRowFold>
+							</li>
+						);
+					})}
+				</ul>
+			</div>
+			<AdminCreateFold label={t("admin.uploadToPlacement")}>
+			<div className="rounded-2xl border border-rose-brown/25 bg-white p-4 shadow-sm space-y-3">
 				<h2 className="font-medium">{t("admin.uploadToPlacement")}</h2>
+				<p className="text-sm text-deep-brown/70">{t("admin.placementHelp")}</p>
 				<select
 					className="rounded-xl border border-nude px-3 py-2 text-sm"
 					value={placement}
 					onChange={(e) => setPlacement(e.target.value as typeof placement)}
 				>
-					<option value="gallery">Gallery page</option>
-					<option value="home">Home strip</option>
-					<option value="banner">Hero banner</option>
-					<option value="service">Service image</option>
+					<option value="gallery">{t("admin.placeGallery")}</option>
+					<option value="home">{t("admin.placeHome")}</option>
+					<option value="banner">{t("admin.placeBanner")}</option>
 				</select>
 				<input
 					type="file"
@@ -695,7 +1103,8 @@ export function BeforeAfterPage() {
 					}}
 				/>
 			</div>
-			<div className="rounded-2xl border border-nude bg-white/55 p-4 space-y-3">
+			</AdminCreateFold>
+			<div className="rounded-2xl border border-rose-brown/25 bg-white p-4 shadow-sm space-y-3">
 				<h2 className="font-medium">{t("admin.photoLibrary")}</h2>
 				<ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
 					{(objects.data?.objects ?? [])
@@ -724,7 +1133,7 @@ export function BeforeAfterPage() {
 						))}
 				</ul>
 			</div>
-			<div className="rounded-2xl border border-nude bg-white/55 p-4 space-y-3">
+			<div className="rounded-2xl border border-rose-brown/25 bg-white p-4 shadow-sm space-y-3">
 				<h2 className="font-medium">Before / after preview</h2>
 				<p className="text-sm text-deep-brown/70">Private comparison tool for studio use.</p>
 				<div className="flex gap-2">

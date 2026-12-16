@@ -36,9 +36,10 @@ export function cashCollected(
 ): number {
 	return payments
 		.filter((payment) => {
-			if (payment.status !== "succeeded") return false;
+			const collected = payment.status === "succeeded" || payment.status === "imported";
+			if (!collected) return false;
 			if (!includeImported && payment.source === "import") return false;
-			return inRange(payment.collectedOn, from, to);
+			return inRange(payment.collectedOn ?? payment.recognizedOn, from, to);
 		})
 		.reduce((sum, payment) => sum + payment.amountPiasters, 0);
 }

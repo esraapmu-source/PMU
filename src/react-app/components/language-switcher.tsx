@@ -26,7 +26,7 @@ export function LanguageSwitcher() {
 				persistLocale(next);
 				const url = new URL(window.location.href);
 				url.searchParams.set("lang", next);
-				window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+				window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
 				void i18n.changeLanguage(next);
 			}}
 		>

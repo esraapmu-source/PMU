@@ -8,7 +8,7 @@ import { WorkGallery } from "@/components/work-gallery";
 import { useAppLocale } from "@/hooks/use-app-locale";
 import { mediaUrl, usePublicSite } from "@/hooks/use-public-site";
 import { homePerfectResults, OWNER_LOGO_SRC } from "../../shared/gallery";
-import { serviceImageSrc } from "../../shared/service-images";
+import { publicServiceImage } from "../../shared/service-images";
 import { STUDIO } from "@/lib/studio";
 import { cn } from "@/lib/utils";
 
@@ -121,7 +121,7 @@ export function ServicesPage() {
 			</div>
 			<ul className="mt-8 grid gap-4 sm:grid-cols-2">
 				{services.map((service) => {
-					const image = mediaUrl(service.imageKey) ?? serviceImageSrc(service.slug);
+					const image = publicServiceImage(service.imageKey, service.slug);
 					return (
 						<li key={service.slug}>
 							<Link
@@ -168,7 +168,7 @@ export function ServiceDetailPage() {
 			</section>
 		);
 	}
-	const image = mediaUrl(service.imageKey) ?? serviceImageSrc(service.slug);
+	const image = publicServiceImage(service.imageKey, service.slug);
 	const description = locale === "en" ? service.descriptionEn : service.descriptionAr;
 	return (
 		<section className="grid gap-8 md:grid-cols-2">

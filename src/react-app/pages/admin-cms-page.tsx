@@ -6,6 +6,7 @@ import { usePublicConfig } from "@/hooks/use-public-config";
 import { adminJson } from "@/lib/admin-api";
 import { prepareImage } from "@/lib/image-prepare";
 import { Button } from "@/components/ui/button";
+import { AdminCreateFold } from "@/components/admin-fold";
 import { DEFAULT_SITE, PUBLIC_PAGE_SLUGS, type SiteDocument } from "../../shared/site";
 
 function CmsEditor() {
@@ -98,6 +99,7 @@ function CmsEditor() {
 				<h1 className="font-serif text-4xl">{t("admin.cms")}</h1>
 				<p className="mt-2 text-deep-brown/70">{t("admin.cmsHelp")}</p>
 			</div>
+			<AdminCreateFold label={t("admin.cms")}>
 			<div className="grid gap-3 md:grid-cols-2">
 				<label className="text-sm">
 					{t("admin.brandAr")}
@@ -337,6 +339,30 @@ function CmsEditor() {
 					/>
 				</label>
 			</div>
+			<div className="grid gap-3 sm:grid-cols-2">
+				<div className="rounded-2xl border border-nude p-3 text-sm">
+					<p className="font-medium">{t("admin.logoSlot")}</p>
+					<p className="text-deep-brown/65">{t("admin.logoWhere")}</p>
+					{current.branding.logoKey ? (
+						<img
+							src={`/cdn/public/${encodeURIComponent(current.branding.logoKey)}`}
+							alt=""
+							className="mt-2 h-16 object-contain"
+						/>
+					) : null}
+				</div>
+				<div className="rounded-2xl border border-nude p-3 text-sm">
+					<p className="font-medium">{t("admin.bannerSlot")}</p>
+					<p className="text-deep-brown/65">{t("admin.bannerWhere")}</p>
+					{current.banner.imageKey ? (
+						<img
+							src={`/cdn/public/${encodeURIComponent(current.banner.imageKey)}`}
+							alt=""
+							className="mt-2 h-20 w-full rounded-lg object-cover"
+						/>
+					) : null}
+				</div>
+			</div>
 			<div className="flex flex-wrap gap-2">
 				<Button type="button" onClick={() => upload("logo", (key) => {
 					const next = { ...current, branding: { ...current.branding, logoKey: key } };
@@ -363,6 +389,8 @@ function CmsEditor() {
 					{t("admin.publish")}
 				</Button>
 			</div>
+			</AdminCreateFold>
+			<AdminCreateFold label={t("admin.pages")}>
 			<div className="rounded-2xl border border-nude p-4 space-y-3">
 				<h2 className="font-serif text-2xl">{t("admin.pages")}</h2>
 				<div className="flex flex-wrap gap-2">
@@ -421,6 +449,7 @@ function CmsEditor() {
 					{t("admin.savePage")}
 				</Button>
 			</div>
+			</AdminCreateFold>
 		</section>
 	);
 }

@@ -13,9 +13,16 @@ export function randomToken(): string {
 }
 
 export function publicRef(): string {
-	const bytes = new Uint8Array(5);
-	crypto.getRandomValues(bytes);
-	return `ES-${[...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("").slice(0, 8).toUpperCase()}`;
+	const value = crypto.getRandomValues(new Uint32Array(1))[0] % 10_000;
+	return value.toString().padStart(4, "0");
+}
+
+export async function allocatePublicRef(taken: (ref: string) => Promise<boolean>): Promise<string> {
+	for (let attempt = 0; attempt < 25; attempt += 1) {
+		const ref = publicRef();
+		if (!(await taken(ref))) return ref;
+	}
+	throw Object.assign(new Error("ref_exhausted"), { code: "ref_exhausted" });
 }
 
 export async function timingSafeEqual(a: string, b: string): Promise<boolean> {

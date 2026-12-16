@@ -15,3 +15,9 @@ export const SERVICE_IMAGE_BY_SLUG: Record<string, string> = {
 export function serviceImageSrc(slug: string): string | null {
 	return SERVICE_IMAGE_BY_SLUG[slug] ?? null;
 }
+
+export function publicServiceImage(imageKey: string | null | undefined, slug: string): string | null {
+	if (imageKey?.startsWith("/")) return imageKey;
+	if (imageKey) return `/cdn/public/${encodeURIComponent(imageKey)}`;
+	return serviceImageSrc(slug);
+}

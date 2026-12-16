@@ -7,6 +7,7 @@ import {
 	index,
 	integer,
 	jsonb,
+	numeric,
 	pgEnum,
 	pgTable,
 	smallint,
@@ -183,6 +184,7 @@ export const services = pgTable(
 		slug: text("slug").notNull(),
 		nameAr: text("name_ar").notNull(),
 		nameEn: text("name_en").notNull(),
+		color: text("color"),
 		currentPricePiasters: integer("current_price_piasters").notNull(),
 		includedSessionCount: integer("included_session_count").notNull().default(1),
 		bookingEnabled: boolean("booking_enabled").notNull().default(false),
@@ -613,7 +615,7 @@ export const waitlist = pgTable(
 	},
 	(t) => [
 		uniqueIndex("waitlist_active_uidx")
-			.on(t.customerId, t.serviceId)
+			.on(t.customerId, t.serviceId, t.preferredWindow)
 			.where(sql`${t.status} = 'waiting'`),
 		foreignKey({
 			columns: [t.customerId],
@@ -746,7 +748,13 @@ export const inventoryItems = pgTable(
 		id: uuid("id").primaryKey().defaultRandom(),
 		sku: text("sku").notNull(),
 		name: text("name").notNull(),
-		quantityOnHand: integer("quantity_on_hand").notNull().default(0),
+		quantityOnHand: numeric("quantity_on_hand", { precision: 12, scale: 3 }).notNull().default("0"),
+		unit: text("unit").notNull().default("pcs"),
+		purchaseUnit: text("purchase_unit").notNull().default("pcs"),
+		contentPerPurchase: numeric("content_per_purchase", { precision: 12, scale: 3 }).notNull().default("1"),
+		reorderLevel: numeric("reorder_level", { precision: 12, scale: 3 }).notNull().default("0"),
+		unitCostPiasters: integer("unit_cost_piasters"),
+		notes: text("notes"),
 		...timestamps,
 	},
 	(t) => [
@@ -760,8 +768,15 @@ export const inventoryMovements = pgTable(
 	{
 		id: uuid("id").primaryKey().defaultRandom(),
 		itemId: uuid("item_id").notNull(),
-		quantityDelta: integer("quantity_delta").notNull(),
+		quantityDelta: numeric("quantity_delta", { precision: 12, scale: 3 }).notNull(),
 		reason: text("reason").notNull(),
+		costPiasters: integer("cost_piasters"),
+		appointmentId: uuid("appointment_id"),
+		lotId: uuid("lot_id"),
+		expenseId: uuid("expense_id"),
+		invoiceKey: text("invoice_key"),
+		invoiceContentType: text("invoice_content_type"),
+		reversedAt: timestamp("reversed_at", { withTimezone: true, mode: "date" }),
 		createdByUserId: uuid("created_by_user_id"),
 		...timestamps,
 	},
@@ -778,6 +793,45 @@ export const inventoryMovements = pgTable(
 			name: "inventory_movements_created_by_user_id_fk",
 		}).onDelete("set null"),
 		check("inventory_movements_delta_nonzero", sql`${t.quantityDelta} <> 0`),
+	],
+);
+
+export const inventoryLots = pgTable(
+	"inventory_lots",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		itemId: uuid("item_id").notNull(),
+		quantityRemaining: numeric("quantity_remaining", { precision: 12, scale: 3 }).notNull(),
+		unitCostPiasters: integer("unit_cost_piasters").notNull(),
+		receivedAt: timestamp("received_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+	},
+	(t) => [
+		index("inventory_lots_item_id_idx").on(t.itemId, t.receivedAt),
+		foreignKey({
+			columns: [t.itemId],
+			foreignColumns: [inventoryItems.id],
+			name: "inventory_lots_item_id_fk",
+		}).onDelete("cascade"),
+		check("inventory_lots_qty_nonneg", sql`${t.quantityRemaining} >= 0`),
+		check("inventory_lots_cost_nonneg", sql`${t.unitCostPiasters} >= 0`),
+	],
+);
+
+export const inventoryPriceHistory = pgTable(
+	"inventory_price_history",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		itemId: uuid("item_id").notNull(),
+		unitCostPiasters: integer("unit_cost_piasters").notNull(),
+		effectiveAt: timestamp("effective_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+	},
+	(t) => [
+		index("inventory_price_history_item_id_idx").on(t.itemId, t.effectiveAt),
+		foreignKey({
+			columns: [t.itemId],
+			foreignColumns: [inventoryItems.id],
+			name: "inventory_price_history_item_id_fk",
+		}).onDelete("cascade"),
 	],
 );
 
@@ -963,6 +1017,8 @@ export const schema = {
 	promotions,
 	inventoryItems,
 	inventoryMovements,
+	inventoryLots,
+	inventoryPriceHistory,
 	websiteContent,
 	cmsObjects,
 	settings,

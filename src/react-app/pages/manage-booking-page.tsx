@@ -4,6 +4,8 @@ import { Link, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { useAppLocale } from "@/hooks/use-app-locale";
+import { RescheduleDetails } from "@/components/reschedule-details";
+import { formatStudioWhen } from "@/lib/studio-time";
 
 type AppointmentView = {
 	publicRef: string;
@@ -14,6 +16,11 @@ type AppointmentView = {
 	serviceNameEn: string;
 	customerName: string;
 	location: { labelEn: string; labelAr: string };
+	reschedule: {
+		previousStartsAt: string;
+		nextStartsAt: string;
+		reason: string;
+	} | null;
 };
 
 export function ManageBookingPage() {
@@ -71,15 +78,16 @@ export function ManageBookingPage() {
 			{view ? (
 				<div className="rounded-2xl border border-nude bg-white/60 p-4 text-sm space-y-2">
 					<p className="font-serif text-2xl">{view.publicRef}</p>
+					{view.reschedule ? <RescheduleDetails {...view.reschedule} /> : (
+						<p>
+							<span className="text-deep-brown/55">{t("portal.liveStatus")}: </span>
+							{t(`portal.status.${view.status}`, { defaultValue: view.status })}
+							{" · "}
+							{formatStudioWhen(view.startsAt, i18n.language)}
+						</p>
+					)}
 					<p>
-						<span className="text-deep-brown/55">{t("portal.liveStatus")}: </span>
-						{t(`portal.status.${view.status}`, { defaultValue: view.status })}
-					</p>
-					<p>
-						{locale === "ar" ? view.serviceNameAr : view.serviceNameEn} ·{" "}
-						{new Date(view.startsAt).toLocaleString(i18n.language === "ar" ? "ar-EG" : "en-GB", {
-							timeZone: "Africa/Cairo",
-						})}
+						{locale === "ar" ? view.serviceNameAr : view.serviceNameEn}
 					</p>
 					<p>{locale === "ar" ? view.location.labelAr : view.location.labelEn}</p>
 				</div>

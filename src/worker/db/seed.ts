@@ -4,6 +4,7 @@ import {
 	INITIAL_SERVICES,
 	SERVICE_CATEGORIES,
 } from "../../shared/catalog";
+import { serviceColor } from "../../shared/service-colors";
 import type { AppDatabase } from "./client";
 import { seedCms } from "./seed-cms";
 import {
@@ -52,12 +53,13 @@ export async function seedCatalog(db: AppDatabase): Promise<{
 			slug: service.slug,
 			nameAr: service.nameAr,
 			nameEn: service.nameEn,
+			color: serviceColor(service.slug),
 			currentPricePiasters: egpToPiasters(service.priceEgp),
 			includedSessionCount: service.includedSessionCount,
 			bookingEnabled: true,
-			durationMinutes: 90,
-			bufferBeforeMinutes: 15,
-			bufferAfterMinutes: 15,
+			durationMinutes: 60,
+			bufferBeforeMinutes: 0,
+			bufferAfterMinutes: 0,
 			retouchAfterDays: service.slug.includes("retouch") ? null : 45,
 			sortOrder: service.sortOrder,
 		};
@@ -70,10 +72,14 @@ export async function seedCatalog(db: AppDatabase): Promise<{
 			.update(services)
 			.set({
 				bookingEnabled: true,
-				durationMinutes: 90,
-				bufferBeforeMinutes: 15,
-				bufferAfterMinutes: 15,
+				durationMinutes: 60,
+				bufferBeforeMinutes: 0,
+				bufferAfterMinutes: 0,
 			})
+			.where(eq(services.slug, service.slug));
+		await db
+			.update(services)
+			.set({ color: serviceColor(service.slug) })
 			.where(eq(services.slug, service.slug));
 	}
 
@@ -82,8 +88,8 @@ export async function seedCatalog(db: AppDatabase): Promise<{
 		.values(
 			[0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
 				weekday,
-				startLocal: "10:00:00",
-				endLocal: "18:00:00",
+				startLocal: "15:00:00",
+				endLocal: "21:00:00",
 				timezone: "Africa/Cairo",
 				isActive: true,
 			})),

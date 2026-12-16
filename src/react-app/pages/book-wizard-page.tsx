@@ -1,11 +1,12 @@
-import { useMemo, useState } from "react";
-import { Link } from "react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { useAppLocale } from "@/hooks/use-app-locale";
-import { serviceImageSrc } from "../../shared/service-images";
+import { publicServiceImage } from "../../shared/service-images";
 import { cn } from "@/lib/utils";
+import { normalizePhone } from "../../shared/phone";
 
 type Service = {
 	id: string;
@@ -14,25 +15,83 @@ type Service = {
 	nameEn: string;
 	currentPricePiasters: number;
 	durationMinutes: number | null;
+	imageKey: string | null;
 };
 
 type Slot = { startsAt: string; endsAt: string };
 
+type BookingDraft = {
+	step: number;
+	serviceId: string;
+	dateIso: string;
+	startsAt: string;
+	name: string;
+	phone: string;
+	email: string;
+	consentTreatment: boolean;
+	consentPolicy: boolean;
+	waitName: string;
+	waitPhone: string;
+	waitDone: boolean;
+	result: { publicRef: string; manageToken: string } | null;
+};
+
+const DRAFT_KEY = "esraa-pmu-booking-draft";
+
+function readDraft(): BookingDraft | null {
+	try {
+		const raw = sessionStorage.getItem(DRAFT_KEY);
+		if (!raw) return null;
+		return JSON.parse(raw) as BookingDraft;
+	} catch {
+		return null;
+	}
+}
+
+function writeDraft(draft: BookingDraft) {
+	try {
+		sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+	} catch {
+		/* private mode */
+	}
+}
+
+function bookingUrl() {
+	return `${window.location.pathname}${window.location.search}`;
+}
+
+function historyState(extra: Record<string, unknown>) {
+	const current = window.history.state;
+	const base = current && typeof current === "object" ? (current as Record<string, unknown>) : {};
+	return { ...base, ...extra };
+}
+
+function isBookingPath(path: string) {
+	return path === "/book" || path.endsWith("/book");
+}
+
 export function BookWizardPage() {
 	const { t } = useTranslation();
 	const locale = useAppLocale();
-	const [step, setStep] = useState(1);
-	const [serviceId, setServiceId] = useState("");
-	const [dateIso, setDateIso] = useState("");
-	const [startsAt, setStartsAt] = useState("");
-	const [name, setName] = useState("");
-	const [phone, setPhone] = useState("");
-	const [email, setEmail] = useState("");
-	const [consentTreatment, setConsentTreatment] = useState(false);
-	const [consentPolicy, setConsentPolicy] = useState(false);
+	const navigate = useNavigate();
+	const draft = useMemo(() => readDraft(), []);
+	const [step, setStep] = useState(draft?.step ?? 1);
+	const [serviceId, setServiceId] = useState(draft?.serviceId ?? "");
+	const [dateIso, setDateIso] = useState(draft?.dateIso ?? "");
+	const [startsAt, setStartsAt] = useState(draft?.startsAt ?? "");
+	const [name, setName] = useState(draft?.name ?? "");
+	const [phone, setPhone] = useState(draft?.phone ?? "");
+	const [email, setEmail] = useState(draft?.email ?? "");
+	const [consentTreatment, setConsentTreatment] = useState(draft?.consentTreatment ?? false);
+	const [consentPolicy, setConsentPolicy] = useState(draft?.consentPolicy ?? false);
 	const [result, setResult] = useState<{ publicRef: string; manageToken: string } | null>(
-		null,
+		draft?.result ?? null,
 	);
+	const [waitName, setWaitName] = useState(draft?.waitName ?? "");
+	const [waitPhone, setWaitPhone] = useState(draft?.waitPhone ?? "");
+	const [waitDone, setWaitDone] = useState(draft?.waitDone ?? false);
+	const stepRef = useRef(step);
+	stepRef.current = step;
 
 	const services = useQuery({
 		queryKey: ["bookable-services"],
@@ -49,7 +108,13 @@ export function BookWizardPage() {
 			const response = await fetch(
 				`/api/public/booking/slots?serviceId=${serviceId}&date=${dateIso}`,
 			);
-			return (await response.json()) as { slots: Slot[] };
+			return (await response.json()) as {
+				slots: Slot[];
+				reserved: Slot[];
+				held: Slot[];
+				dayFull: boolean;
+				closed: boolean;
+			};
 		},
 	});
 
@@ -57,6 +122,8 @@ export function BookWizardPage() {
 
 	const book = useMutation({
 		mutationFn: async () => {
+			const normalizedPhone = normalizePhone(phone);
+			if (!normalizedPhone) throw new Error(t("book.phoneDigits"));
 			const idempotencyKey = crypto.randomUUID();
 			const response = await fetch("/api/public/booking", {
 				method: "POST",
@@ -65,7 +132,7 @@ export function BookWizardPage() {
 					serviceId,
 					startsAt,
 					name,
-					phone,
+					phone: normalizedPhone,
 					email: email || undefined,
 					locale,
 					consentTreatment,
@@ -79,13 +146,55 @@ export function BookWizardPage() {
 				manageToken?: string;
 				error?: string;
 			};
-			if (!response.ok) throw new Error(json.error ?? "booking_failed");
+			if (!response.ok) {
+				throw new Error(json.error === "phone_digits" ? t("book.phoneDigits") : (json.error ?? "booking_failed"));
+			}
 			return json as { publicRef: string; manageToken: string };
 		},
 		onSuccess: (value) => {
 			setResult(value);
 			setStep(6);
+			writeDraft({
+				step: 6,
+				serviceId,
+				dateIso,
+				startsAt,
+				name,
+				phone,
+				email,
+				consentTreatment,
+				consentPolicy,
+				waitName,
+				waitPhone,
+				waitDone,
+				result: value,
+			});
 		},
+	});
+
+	const waitlist = useMutation({
+		mutationFn: async () => {
+			const normalizedPhone = normalizePhone(waitPhone);
+			if (!normalizedPhone) throw new Error(t("book.phoneDigits"));
+			const response = await fetch("/api/public/booking/waitlist", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({
+					serviceId,
+					dateIso,
+					name: waitName.trim(),
+					phone: normalizedPhone,
+					locale,
+					turnstileToken: "XXXX.DUMMY.TOKEN",
+				}),
+			});
+			const json = (await response.json()) as { error?: string };
+			if (!response.ok) {
+				throw new Error(json.error === "phone_digits" ? t("book.phoneDigits") : (json.error ?? "waitlist_failed"));
+			}
+			return json;
+		},
+		onSuccess: () => setWaitDone(true),
 	});
 
 	const summary = useMemo(
@@ -98,6 +207,101 @@ export function BookWizardPage() {
 		[selected, locale, startsAt, name, phone],
 	);
 
+	useEffect(() => {
+		writeDraft({
+			step,
+			serviceId,
+			dateIso,
+			startsAt,
+			name,
+			phone,
+			email,
+			consentTreatment,
+			consentPolicy,
+			waitName,
+			waitPhone,
+			waitDone,
+			result,
+		});
+	}, [
+		step,
+		serviceId,
+		dateIso,
+		startsAt,
+		name,
+		phone,
+		email,
+		consentTreatment,
+		consentPolicy,
+		waitName,
+		waitPhone,
+		waitDone,
+		result,
+	]);
+
+	const bookPathRef = useRef(bookingUrl());
+	const guardPushed = useRef(false);
+
+	useEffect(() => {
+		bookPathRef.current = isBookingPath(window.location.pathname) ? bookingUrl() : "/book";
+		const pushGuard = (stepValue: number) => {
+			window.history.pushState(
+				historyState({ bookingGuard: true, bookingStep: stepValue }),
+				"",
+				bookPathRef.current,
+			);
+		};
+		if (!guardPushed.current && stepRef.current < 6) {
+			guardPushed.current = true;
+			const state = window.history.state as { bookingGuard?: boolean } | null;
+			if (!state?.bookingGuard) pushGuard(stepRef.current);
+		}
+
+		const onPop = () => {
+			if (stepRef.current >= 6) return;
+			const leftBooking = !isBookingPath(window.location.pathname);
+			const nextStep = stepRef.current > 1 ? stepRef.current - 1 : 1;
+			stepRef.current = nextStep;
+			setStep(nextStep);
+			const draft = readDraft();
+			if (draft) writeDraft({ ...draft, step: nextStep });
+			if (leftBooking) {
+				navigate(bookPathRef.current, {
+					replace: true,
+					state: historyState({ bookingGuard: true, bookingStep: nextStep }),
+				});
+				return;
+			}
+			pushGuard(nextStep);
+		};
+		window.addEventListener("popstate", onPop);
+		return () => window.removeEventListener("popstate", onPop);
+	}, [navigate]);
+
+	function goTo(next: number) {
+		setStep(next);
+	}
+
+	function goBack() {
+		if (step <= 1 || step >= 6) return;
+		setStep(step - 1);
+	}
+
+	const visibleSlots = useMemo(() => {
+		const held = slots.data?.held ?? [];
+		const reserved = slots.data?.reserved ?? [];
+		const open = slots.data?.slots ?? [];
+		const rows = new Map<string, { slot: Slot; kind: "held" | "booked" | "open" }>();
+		for (const slot of held) rows.set(slot.startsAt, { slot, kind: "held" });
+		for (const slot of reserved) {
+			if (!rows.has(slot.startsAt)) rows.set(slot.startsAt, { slot, kind: "booked" });
+		}
+		for (const slot of open) {
+			if (!rows.has(slot.startsAt)) rows.set(slot.startsAt, { slot, kind: "open" });
+		}
+		return [...rows.values()].sort((a, b) => a.slot.startsAt.localeCompare(b.slot.startsAt));
+	}, [slots.data]);
+
 	return (
 		<section className="mx-auto max-w-2xl space-y-6">
 			<h1 className="font-serif text-4xl">{t("book.title")}</h1>
@@ -109,10 +313,16 @@ export function BookWizardPage() {
 				))}
 			</ol>
 
+			{step > 1 && step < 6 ? (
+				<Button type="button" variant="outline" onClick={goBack}>
+					{t("book.back")}
+				</Button>
+			) : null}
+
 			{step === 1 ? (
 				<ul className="grid gap-3">
 					{(services.data?.services ?? []).map((service) => {
-						const image = serviceImageSrc(service.slug);
+						const image = publicServiceImage(service.imageKey, service.slug);
 						return (
 							<li key={service.id}>
 								<button
@@ -122,8 +332,9 @@ export function BookWizardPage() {
 										serviceId === service.id && "border-champagne ring-1 ring-champagne/40",
 									)}
 									onClick={() => {
+										if (serviceId && serviceId !== service.id) setStartsAt("");
 										setServiceId(service.id);
-										setStep(2);
+										goTo(2);
 									}}
 								>
 									{image ? (
@@ -159,10 +370,14 @@ export function BookWizardPage() {
 							type="date"
 							className="mt-2 w-full rounded-xl border border-nude bg-white px-3 py-2"
 							value={dateIso}
-							onChange={(event) => setDateIso(event.target.value)}
+							onChange={(event) => {
+								const next = event.target.value;
+								setDateIso(next);
+								if (startsAt && cairoDate(startsAt) !== next) setStartsAt("");
+							}}
 						/>
 					</label>
-					<Button type="button" onClick={() => setStep(3)} disabled={!dateIso}>
+					<Button type="button" onClick={() => goTo(3)} disabled={!dateIso}>
 						{t("book.next")}
 					</Button>
 				</div>
@@ -170,24 +385,82 @@ export function BookWizardPage() {
 
 			{step === 3 ? (
 				<div className="space-y-3">
-					{(slots.data?.slots ?? []).map((slot) => (
-						<button
-							type="button"
-							key={slot.startsAt}
-							className="w-full rounded-xl border border-nude px-4 py-3 text-start"
-							onClick={() => {
-								setStartsAt(slot.startsAt);
-								setStep(4);
-							}}
-						>
-							{new Date(slot.startsAt).toLocaleTimeString(locale === "en" ? "en-GB" : "ar-EG", {
-								hour: "2-digit",
+					{visibleSlots.map(({ slot, kind }) => {
+						const locked = kind !== "open";
+						const label = new Date(slot.startsAt).toLocaleTimeString(
+							locale === "en" ? "en-GB" : "ar-EG",
+							{
+								timeZone: "Africa/Cairo",
+								hour: "numeric",
 								minute: "2-digit",
-							})}
-						</button>
-					))}
-					{slots.data && slots.data.slots.length === 0 ? (
-						<p>{t("book.noSlots")}</p>
+								hour12: true,
+								numberingSystem: "latn",
+							},
+						);
+						return (
+							<button
+								type="button"
+								key={slot.startsAt}
+								disabled={locked}
+								className={cn(
+									"w-full rounded-xl border border-nude px-4 py-3 text-start",
+									locked && "cursor-not-allowed bg-nude/30 text-deep-brown/45",
+									startsAt === slot.startsAt && "border-champagne ring-1 ring-champagne/40",
+								)}
+								onClick={() => {
+									if (locked) return;
+									setStartsAt(slot.startsAt);
+									goTo(4);
+								}}
+							>
+								{label}
+								{kind === "held" ? ` · ${t("book.slotReserved")}` : ""}
+								{kind === "booked" ? ` · ${t("book.slotBooked")}` : ""}
+							</button>
+						);
+					})}
+					{slots.data?.closed ? <p>{t("book.noSlots")}</p> : null}
+					{slots.data?.dayFull ? (
+						<div className="space-y-3 rounded-2xl border border-champagne/50 bg-white/70 p-4">
+							<p className="font-medium">{t("book.waitlistTitle")}</p>
+							<p className="text-sm text-deep-brown/75">{t("book.waitlistBody")}</p>
+							{waitDone ? (
+								<p className="text-sm">{t("book.waitlistDone")}</p>
+							) : (
+								<form
+									className="space-y-2"
+									onSubmit={(event) => {
+										event.preventDefault();
+										waitlist.mutate();
+									}}
+								>
+									<input
+										className="w-full rounded-xl border border-nude px-3 py-2"
+										placeholder={t("book.name")}
+										value={waitName}
+										onChange={(event) => setWaitName(event.target.value)}
+										required
+									/>
+									<input
+										className="w-full rounded-xl border border-nude px-3 py-2"
+										placeholder={t("book.phone")}
+										value={waitPhone}
+										onChange={(event) => setWaitPhone(event.target.value)}
+										required
+									/>
+									<Button type="submit" disabled={waitlist.isPending}>
+										{t("book.joinWaitlist")}
+									</Button>
+									{waitlist.isError ? (
+										<p className="text-sm text-rose-brown">
+											{waitlist.error instanceof Error && waitlist.error.message === t("book.phoneDigits")
+												? t("book.phoneDigits")
+												: t("book.waitlistError")}
+										</p>
+									) : null}
+								</form>
+							)}
+						</div>
 					) : null}
 				</div>
 			) : null}
@@ -197,7 +470,7 @@ export function BookWizardPage() {
 					className="grid gap-3"
 					onSubmit={(event) => {
 						event.preventDefault();
-						setStep(5);
+						goTo(5);
 					}}
 				>
 					<input
@@ -252,7 +525,12 @@ export function BookWizardPage() {
 						{summary.startsAt
 							? new Date(summary.startsAt).toLocaleString(
 									locale === "en" ? "en-GB" : "ar-EG",
-									{ dateStyle: "medium", timeStyle: "short" },
+									{
+										timeZone: "Africa/Cairo",
+										dateStyle: "medium",
+										timeStyle: "short",
+										numberingSystem: "latn",
+									},
 								)
 							: ""}
 					</p>
@@ -262,7 +540,11 @@ export function BookWizardPage() {
 					<Button type="button" onClick={() => book.mutate()} disabled={book.isPending}>
 						{t("book.confirm")}
 					</Button>
-					{book.isError ? <p className="text-sm text-rose-brown">{String(book.error)}</p> : null}
+					{book.isError ? (
+						<p className="text-sm text-rose-brown">
+							{book.error instanceof Error ? book.error.message.replace(/^Error:\s*/, "") : t("book.confirm")}
+						</p>
+					) : null}
 				</div>
 			) : null}
 
@@ -282,4 +564,8 @@ export function BookWizardPage() {
 			) : null}
 		</section>
 	);
+}
+
+function cairoDate(iso: string) {
+	return new Date(iso).toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
 }

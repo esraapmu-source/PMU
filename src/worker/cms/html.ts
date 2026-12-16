@@ -14,6 +14,7 @@ import {
 	type PublicPageSlug,
 	type SiteDocument,
 } from "../../shared/site";
+import { serviceImageSrc } from "../../shared/service-images";
 
 export type PublicService = {
 	slug: string;
@@ -149,7 +150,10 @@ export function renderMainHtml(snapshot: SiteSnapshot, pathname: string, query =
 		const name = snapshot.locale === "en" ? service.nameEn : service.nameAr;
 		const description =
 			snapshot.locale === "en" ? service.descriptionEn : service.descriptionAr;
-		const img = publicUrl(service.imageKey);
+		const img =
+			service.imageKey?.startsWith("/")
+				? service.imageKey
+				: publicUrl(service.imageKey) || serviceImageSrc(service.slug);
 		return `<article>
 			<h1>${escapeHtml(name)}</h1>
 			<p>${service.priceEgp} EGP</p>

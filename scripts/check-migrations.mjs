@@ -27,6 +27,8 @@ const REQUIRED_TABLES = [
 	"promotions",
 	"inventory_items",
 	"inventory_movements",
+	"inventory_lots",
+	"inventory_price_history",
 	"website_content",
 	"settings",
 	"import_batches",

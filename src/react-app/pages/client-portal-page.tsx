@@ -5,6 +5,9 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { useAppLocale } from "@/hooks/use-app-locale";
 import { OWNER_LOGO_SRC } from "../../shared/gallery";
+import { RescheduleDetails } from "@/components/reschedule-details";
+import { normalizePhone, toEnglishDigits } from "../../shared/phone";
+import { formatStudioWhen } from "@/lib/studio-time";
 
 type AppointmentView = {
 	publicRef: string;
@@ -15,6 +18,11 @@ type AppointmentView = {
 	serviceNameEn: string;
 	customerName: string;
 	location: { cityEn: string; cityAr: string; labelEn: string; labelAr: string };
+	reschedule: {
+		previousStartsAt: string;
+		nextStartsAt: string;
+		reason: string;
+	} | null;
 };
 
 function statusLabel(status: string, t: (key: string) => string) {
@@ -47,10 +55,15 @@ export function ClientPortalPage() {
 
 	const lookup = useMutation({
 		mutationFn: async () => {
+			const normalizedPhone = normalizePhone(phone);
+			if (!normalizedPhone) throw new Error("phone_digits");
 			const response = await fetch("/api/public/booking/lookup", {
 				method: "POST",
 				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ publicRef: publicRef.trim(), phone: phone.trim() }),
+				body: JSON.stringify({
+					publicRef: toEnglishDigits(publicRef).trim(),
+					phone: normalizedPhone,
+				}),
 			});
 			const json = (await response.json()) as { appointment?: AppointmentView; error?: string };
 			if (!response.ok) throw new Error(json.error ?? "not_found");
@@ -60,9 +73,9 @@ export function ClientPortalPage() {
 			setAppointment(data);
 			setError("");
 		},
-		onError: () => {
+		onError: (err) => {
 			setAppointment(null);
-			setError(t("portal.notFound"));
+			setError(err instanceof Error && err.message === "phone_digits" ? t("book.phoneDigits") : t("portal.notFound"));
 		},
 	});
 
@@ -85,6 +98,7 @@ export function ClientPortalPage() {
 					className="space-y-3 rounded-2xl border border-nude bg-white/55 p-4"
 					onSubmit={(e) => {
 						e.preventDefault();
+						if (publicRef.trim().length < 4) return;
 						lookup.mutate();
 					}}
 				>
@@ -93,8 +107,16 @@ export function ClientPortalPage() {
 						<input
 							className="w-full rounded-xl border border-nude px-3 py-2"
 							value={publicRef}
-							onChange={(e) => setPublicRef(e.target.value)}
-							placeholder="ES-…"
+							onChange={(e) => {
+								const value = toEnglishDigits(e.target.value).trim();
+								if (/^es-/i.test(value)) {
+									setPublicRef(value.toUpperCase());
+									return;
+								}
+								setPublicRef(value.replace(/\D/g, "").slice(0, 4));
+							}}
+							inputMode="numeric"
+							placeholder="4821"
 							required
 						/>
 					</label>
@@ -107,7 +129,11 @@ export function ClientPortalPage() {
 							required
 						/>
 					</label>
-					<Button type="submit" className="w-full" disabled={lookup.isPending}>
+					<Button
+						type="submit"
+						className="w-full"
+						disabled={lookup.isPending || publicRef.trim().length < 4}
+					>
 						{t("portal.check")}
 					</Button>
 					{error ? <p className="text-sm text-rose-brown">{error}</p> : null}
@@ -123,7 +149,11 @@ export function ClientPortalPage() {
 					<p className="text-[11px] uppercase tracking-[0.2em] text-rose-brown">
 						{t("portal.liveStatus")}
 					</p>
-					<p className="font-serif text-3xl">{statusLabel(view.status, t)}</p>
+					{view.reschedule ? (
+						<RescheduleDetails {...view.reschedule} />
+					) : (
+						<p className="font-serif text-3xl">{statusLabel(view.status, t)}</p>
+					)}
 					<dl className="space-y-2 text-sm">
 						<div>
 							<dt className="text-deep-brown/55">{t("portal.reference")}</dt>
@@ -133,16 +163,12 @@ export function ClientPortalPage() {
 							<dt className="text-deep-brown/55">{t("portal.service")}</dt>
 							<dd>{locale === "ar" ? view.serviceNameAr : view.serviceNameEn}</dd>
 						</div>
-						<div>
-							<dt className="text-deep-brown/55">{t("portal.when")}</dt>
-							<dd>
-								{new Date(view.startsAt).toLocaleString(i18n.language === "ar" ? "ar-EG" : "en-GB", {
-									timeZone: "Africa/Cairo",
-									dateStyle: "full",
-									timeStyle: "short",
-								})}
-							</dd>
-						</div>
+						{view.reschedule ? null : (
+							<div>
+								<dt className="text-deep-brown/55">{t("portal.when")}</dt>
+								<dd>{formatStudioWhen(view.startsAt, i18n.language)}</dd>
+							</div>
+						)}
 						<div>
 							<dt className="text-deep-brown/55">{t("portal.where")}</dt>
 							<dd>{locale === "ar" ? view.location.labelAr : view.location.labelEn}</dd>

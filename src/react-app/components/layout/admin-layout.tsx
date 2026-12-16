@@ -6,7 +6,8 @@ import { AdminGate } from "@/components/admin-gate";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { Button } from "@/components/ui/button";
 import { usePublicConfig } from "@/hooks/use-public-config";
-import { ADMIN_NAV } from "@/lib/admin-nav";
+import { ADMIN_NAV_GROUPS } from "@/lib/admin-nav";
+import { BookingNotice } from "@/components/booking-notice";
 import { OWNER_LOGO_SRC } from "../../../shared/gallery";
 import { cn } from "@/lib/utils";
 
@@ -52,24 +53,31 @@ export function AdminLayout() {
 					<p className="font-serif text-2xl">{t("admin.title")}</p>
 					<p className="mt-1 text-sm text-deep-brown/70">{t("admin.subtitle")}</p>
 				</div>
-				<nav className="flex flex-col gap-1 px-3 pb-6">
-					{ADMIN_NAV.map((item) => (
-						<NavLink
-							key={item.to}
-							to={item.to}
-							end={item.to === "/admin"}
-							onClick={() => setOpen(false)}
-							className={({ isActive }) =>
-								cn(
-									"rounded-lg px-3 py-2 text-sm",
-									isActive
-										? "bg-nude text-deep-brown"
-										: "text-deep-brown/75 hover:bg-nude/50",
-								)
-							}
-						>
-							{t(item.key)}
-						</NavLink>
+				<nav className="flex flex-col gap-4 px-3 pb-6">
+					{ADMIN_NAV_GROUPS.map((group) => (
+						<div key={group.key} className="flex flex-col gap-1">
+							<p className="px-3 pt-2 text-[11px] uppercase tracking-wide text-deep-brown/45">
+								{t(group.key)}
+							</p>
+							{group.items.map((item) => (
+								<NavLink
+									key={item.to}
+									to={item.to}
+									end={item.to === "/admin"}
+									onClick={() => setOpen(false)}
+									className={({ isActive }) =>
+										cn(
+											"rounded-lg px-3 py-2 text-sm",
+											isActive
+												? "bg-nude text-deep-brown"
+												: "text-deep-brown/75 hover:bg-nude/50",
+										)
+									}
+								>
+									{t(item.key)}
+								</NavLink>
+							))}
+						</div>
 					))}
 				</nav>
 			</aside>
@@ -80,8 +88,9 @@ export function AdminLayout() {
 					</NavLink>
 					<LanguageSwitcher />
 				</div>
-				<main className="flex-1 px-4 py-6 md:px-8">
+				<main className="flex-1 bg-[#f4ece6] px-4 py-6 md:px-8">
 					<AdminGate clerkEnabled={clerkEnabled}>
+						{clerkEnabled ? <BookingNotice /> : null}
 						<Outlet />
 					</AdminGate>
 				</main>

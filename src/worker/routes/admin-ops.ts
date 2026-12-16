@@ -22,6 +22,7 @@ import {
 	settings,
 	treatmentPlans,
 	treatmentSessions,
+	users,
 	waitlist,
 } from "../db/schema";
 import { studioReport } from "../finance/reports";
@@ -31,7 +32,51 @@ import { privateRecords } from "../media/r2";
 import { processNotificationQueue, WHATSAPP_TEMPLATES } from "../notify/outbox";
 import { redeemSession } from "../treatments/entitlements";
 
-import { connectionStringFromEnv } from "../db/client";
+import { connectionStringFromEnv, type AppDatabase } from "../db/client";
+import { allocatePublicRef } from "../crypto/tokens";
+import { appendStudioReschedule } from "../../shared/reschedule-note";
+import { normalizePhone, toEnglishDigits } from "../../shared/phone";
+import { isCustomerBookableSlot, SESSION_MINUTES } from "../../shared/studio-schedule";
+import { serviceColor } from "../../shared/service-colors";
+import {
+	addLot,
+	asNumber,
+	cairoToday,
+	consumeRecipeIfVisitSettled,
+	consumeStock,
+	costedRecipes,
+	inventorySnapshot,
+	qtyText,
+	recordPrice,
+	reverseRestock,
+	setCurrentPrice,
+} from "../inventory/stock";
+import { fillMonthCash } from "../../shared/month-days";
+import { putObject, getObject } from "../media/r2";
+import { sniffImageType } from "../media/validate";
+import {
+	resolvePurchaseCost,
+	stockQuantity,
+	stockUnitCostPiasters,
+} from "../../shared/recipe-cost";
+
+async function nextPublicRef(db: AppDatabase): Promise<string> {
+	return allocatePublicRef(async (ref) => {
+		const [hit] = await db
+			.select({ id: appointments.id })
+			.from(appointments)
+			.where(eq(appointments.publicRef, ref))
+			.limit(1);
+		return Boolean(hit);
+	});
+}
+
+function auditCategory(action: string): "login" | "add" | "edit" | "delete" {
+	if (action.startsWith("auth.") || action.includes("login")) return "login";
+	if (/(delete|cancel|rollback|remove)/.test(action)) return "delete";
+	if (/(create|add|schedule|upload|import|bulk)/.test(action)) return "add";
+	return "edit";
+}
 
 function requestMeta(c: { req: { header: (name: string) => string | undefined } }) {
 	return {
@@ -55,6 +100,8 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		const to = c.req.query("to") ?? from;
 		const view = c.req.query("view") ?? "day";
 		const db = c.get("db");
+		const rangeStart = new Date(`${from}T00:00:00+02:00`);
+		const rangeEnd = new Date(`${to}T23:59:59+02:00`);
 		const rows = await db
 			.select({
 				id: appointments.id,
@@ -63,19 +110,70 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				status: appointments.status,
 				publicRef: appointments.publicRef,
 				customerName: customers.displayName,
+				serviceSlug: services.slug,
+				serviceColor: services.color,
 				serviceNameAr: services.nameAr,
 				serviceNameEn: services.nameEn,
+				notes: appointments.notes,
 			})
 			.from(appointments)
 			.innerJoin(customers, eq(appointments.customerId, customers.id))
 			.innerJoin(services, eq(appointments.serviceId, services.id))
+			.where(and(gte(appointments.startsAt, rangeStart), lte(appointments.startsAt, rangeEnd)));
+		const followUpRows = await db
+			.select({
+				id: followUps.id,
+				dueAt: followUps.dueAt,
+				status: followUps.status,
+				channel: followUps.channel,
+				messageKey: followUps.messageKey,
+				customerName: customers.displayName,
+			})
+			.from(followUps)
+			.innerJoin(customers, eq(followUps.customerId, customers.id))
 			.where(
 				and(
-					gte(appointments.startsAt, new Date(`${from}T00:00:00.000Z`)),
-					lte(appointments.startsAt, new Date(`${to}T23:59:59.000Z`)),
+					eq(followUps.status, "scheduled"),
+					gte(followUps.dueAt, rangeStart),
+					lte(followUps.dueAt, rangeEnd),
 				),
 			);
-		return c.json({ view, from, to, appointments: rows });
+		const waitlistRows = await db
+			.select({
+				id: waitlist.id,
+				preferredWindow: waitlist.preferredWindow,
+				status: waitlist.status,
+				customerName: customers.displayName,
+				serviceSlug: services.slug,
+				serviceColor: services.color,
+				serviceNameAr: services.nameAr,
+				serviceNameEn: services.nameEn,
+			})
+			.from(waitlist)
+			.innerJoin(customers, eq(waitlist.customerId, customers.id))
+			.innerJoin(services, eq(waitlist.serviceId, services.id))
+			.where(
+				and(
+					eq(waitlist.status, "waiting"),
+					gte(waitlist.preferredWindow, from),
+					lte(waitlist.preferredWindow, to),
+				),
+			);
+		return c.json({
+			view,
+			from,
+			to,
+			appointments: rows.map((row) => ({
+				...row,
+				serviceColor: serviceColor(row.serviceSlug, row.serviceColor),
+				kind: row.notes?.startsWith("TREATMENT_SESSION|") ? "treatment" : "booking",
+			})),
+			followUps: followUpRows,
+			waitlist: waitlistRows.map((row) => ({
+				...row,
+				serviceColor: serviceColor(row.serviceSlug, row.serviceColor),
+			})),
+		});
 	})
 	.get("/appointments", async (c) => {
 		const databaseUrl = dbUrl(c.env);
@@ -91,8 +189,11 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				publicRef: appointments.publicRef,
 				notes: appointments.notes,
 				serviceId: appointments.serviceId,
+				customerId: appointments.customerId,
 				customerName: customers.displayName,
 				customerPhone: customers.phone,
+				serviceSlug: services.slug,
+				serviceColor: services.color,
 				serviceNameAr: services.nameAr,
 				serviceNameEn: services.nameEn,
 				unitPricePiasters: appointments.unitPricePiasters,
@@ -102,8 +203,45 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 			.innerJoin(services, eq(appointments.serviceId, services.id))
 			.orderBy(desc(appointments.startsAt))
 			.limit(200);
+		const painted = rows.map((row) => ({
+			...row,
+			serviceColor: serviceColor(row.serviceSlug, row.serviceColor),
+		}));
 		return c.json({
-			appointments: status ? rows.filter((row) => row.status === status) : rows,
+			appointments: status ? painted.filter((row) => row.status === status) : painted,
+		});
+	})
+	.get("/appointments/:id", async (c) => {
+		const databaseUrl = dbUrl(c.env);
+		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
+		const id = uuid.parse(c.req.param("id"));
+		const db = c.get("db");
+		const [row] = await db
+			.select({
+				id: appointments.id,
+				startsAt: appointments.startsAt,
+				endsAt: appointments.endsAt,
+				status: appointments.status,
+				publicRef: appointments.publicRef,
+				notes: appointments.notes,
+				serviceId: appointments.serviceId,
+				customerId: appointments.customerId,
+				customerName: customers.displayName,
+				customerPhone: customers.phone,
+				serviceSlug: services.slug,
+				serviceColor: services.color,
+				serviceNameAr: services.nameAr,
+				serviceNameEn: services.nameEn,
+				unitPricePiasters: appointments.unitPricePiasters,
+			})
+			.from(appointments)
+			.innerJoin(customers, eq(appointments.customerId, customers.id))
+			.innerJoin(services, eq(appointments.serviceId, services.id))
+			.where(eq(appointments.id, id))
+			.limit(1);
+		if (!row) return c.json({ error: "not_found" }, 404);
+		return c.json({
+			appointment: { ...row, serviceColor: serviceColor(row.serviceSlug, row.serviceColor) },
 		});
 	})
 	.patch("/appointments/:id", async (c) => {
@@ -131,32 +269,39 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		if (!body.status && !body.startsAt && !body.reason && !body.clearRescheduleRequest) {
 			return c.json({ error: "nothing_to_update" }, 400);
 		}
+		if ((body.status === "rescheduled" || body.startsAt) && (!body.reason || body.reason.trim().length < 2)) {
+			return c.json({ error: "reschedule_reason_required" }, 400);
+		}
+		if (body.status === "rescheduled" && !body.startsAt) {
+			return c.json({ error: "slot_required" }, 400);
+		}
 		const db = c.get("db");
 		const [existing] = await db.select().from(appointments).where(eq(appointments.id, id)).limit(1);
 		if (!existing) return c.json({ error: "not_found" }, 404);
 		const patch: Record<string, unknown> = { updatedAt: new Date() };
-		if (body.status) patch.status = body.status;
+		if (body.status && body.status !== "rescheduled") patch.status = body.status;
 		let notes = existing.notes ?? "";
-		if (body.clearRescheduleRequest || body.status === "confirmed") {
+		if (body.clearRescheduleRequest || body.status === "confirmed" || body.startsAt) {
 			notes = notes.replace(/RESCHEDULE_REQUEST\|[^\n]*/g, "").trim();
 		}
-		if (body.reason) {
+		if (body.reason && !body.startsAt) {
 			notes = `${notes}\nACTION_REASON|${body.status ?? "update"}|${body.reason}`.trim();
 		}
 		if (body.startsAt) {
-			const [service] = await db
-				.select()
-				.from(services)
-				.where(eq(services.id, existing.serviceId))
-				.limit(1);
-			const minutes = body.durationMinutes ?? service?.durationMinutes ?? 60;
 			const startsAt = new Date(body.startsAt);
 			if (Number.isNaN(startsAt.getTime())) return c.json({ error: "invalid_starts_at" }, 400);
-			const endsAt = new Date(startsAt.getTime() + minutes * 60_000);
+			if (!isCustomerBookableSlot(startsAt)) return c.json({ error: "slot_unavailable" }, 400);
+			const endsAt = new Date(startsAt.getTime() + SESSION_MINUTES * 60_000);
 			patch.startsAt = startsAt;
 			patch.endsAt = endsAt;
 			patch.slotKey = `admin-${startsAt.toISOString()}-${crypto.randomUUID().slice(0, 6)}`;
-			if (!body.status) patch.status = "confirmed";
+			patch.status = "confirmed";
+			notes = appendStudioReschedule(notes, {
+				from: existing.startsAt.toISOString(),
+				to: startsAt.toISOString(),
+				reason: body.reason!.trim(),
+			});
+			notes = `${notes}\nACTION_REASON|rescheduled|${body.reason!.trim()}`.trim();
 		}
 		patch.notes = notes || null;
 		const [updated] = await db
@@ -164,9 +309,12 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 			.set(patch)
 			.where(eq(appointments.id, id))
 			.returning();
+		if (body.status === "completed" && existing.status !== "completed" && updated) {
+			await consumeRecipeIfVisitSettled(db, updated.id, c.get("staff").id);
+		}
 		await writeAudit(db, {
 			actorUserId: c.get("staff").id,
-			action: `appointment.update.${body.status ?? "schedule"}`,
+			action: `appointment.update.${body.startsAt ? "rescheduled" : (body.status ?? "schedule")}`,
 			entityType: "appointment",
 			entityId: id,
 			...requestMeta(c),
@@ -177,7 +325,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
 		const db = c.get("db");
-		const today = new Date().toISOString().slice(0, 10);
+		const today = cairoToday();
 		const dayStart = new Date(`${today}T00:00:00.000Z`);
 		const dayEnd = new Date(`${today}T23:59:59.999Z`);
 		const todays = await db
@@ -188,6 +336,8 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				publicRef: appointments.publicRef,
 				notes: appointments.notes,
 				customerName: customers.displayName,
+				serviceSlug: services.slug,
+				serviceColor: services.color,
 				serviceNameEn: services.nameEn,
 				serviceNameAr: services.nameAr,
 			})
@@ -205,6 +355,8 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				notes: appointments.notes,
 				customerName: customers.displayName,
 				customerPhone: customers.phone,
+				serviceSlug: services.slug,
+				serviceColor: services.color,
 				serviceNameEn: services.nameEn,
 				serviceNameAr: services.nameAr,
 			})
@@ -223,9 +375,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		const confirmedToday = todays.filter((row) =>
 			["confirmed", "completed"].includes(row.status),
 		).length;
-		const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
-			.toISOString()
-			.slice(0, 10);
+		const monthStart = `${today.slice(0, 8)}01`;
 		const report = await studioReport(databaseUrl, monthStart, today);
 		const followUpTasks = await db
 			.select({
@@ -254,14 +404,44 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 			.innerJoin(services, eq(waitlist.serviceId, services.id))
 			.where(eq(waitlist.status, "waiting"))
 			.limit(20);
+		const stock = await inventorySnapshot(db);
+		const purchaseStats = await db.execute(sql`
+			select count(*)::int as n, coalesce(sum(amount_piasters), 0)::int as piasters
+			from expenses
+			where notes like 'Inventory purchase %'
+			  and incurred_on >= (${monthStart})::date
+		`);
+		const consumedStats = await db.execute(sql`
+			select count(distinct appointment_id)::int as n
+			from inventory_movements
+			where reason like 'recipe:%'
+			  and appointment_id is not null
+			  and created_at::date >= (${monthStart})::date
+		`);
+		const purchaseRow = asRows<{ n: number; piasters: number }>(purchaseStats)[0] ?? { n: 0, piasters: 0 };
+		const consumedRow = asRows<{ n: number }>(consumedStats)[0] ?? { n: 0 };
 		const cashSeries = await db.execute(sql`
-			select coalesce(collected_on, created_at::date)::text as day,
-				sum(amount_piasters)::int as cash
-			from payments
-			where status in ('succeeded','imported')
-			  and coalesce(collected_on, created_at::date) >= (${monthStart})::date
-			group by 1
-			order by 1
+			select day,
+				coalesce(sum(case when cash > 0 then cash else 0 end), 0)::int as incoming,
+				coalesce(sum(case when cash < 0 then -cash else 0 end), 0)::int as outgoing,
+				coalesce(sum(cash), 0)::int as cash
+			from (
+				select coalesce(collected_on, created_at::date)::text as day,
+					sum(amount_piasters)::int as cash
+				from payments
+				where status in ('succeeded','imported')
+				  and coalesce(collected_on, created_at::date) >= (${monthStart})::date
+				  and coalesce(collected_on, created_at::date) <= (${today})::date
+				group by 1
+				union all
+				select incurred_on::text as day, -sum(amount_piasters)::int as cash
+				from expenses
+				where incurred_on >= (${monthStart})::date
+				  and incurred_on <= (${today})::date
+				group by 1
+			) flow
+			group by day
+			order by day
 		`);
 		return c.json({
 			today,
@@ -271,11 +451,24 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				rescheduleRequests: rescheduleRequests.length,
 				todaysTotal: todays.length,
 			},
-			todaysAppointments: todays,
-			rescheduleRequests,
+			todaysAppointments: todays.map((row) => ({
+				...row,
+				serviceColor: serviceColor(row.serviceSlug, row.serviceColor),
+			})),
+			rescheduleRequests: rescheduleRequests.map((row) => ({
+				...row,
+				serviceColor: serviceColor(row.serviceSlug, row.serviceColor),
+			})),
 			tasks: {
 				followUps: followUpTasks,
 				waitlist: waitlistTasks,
+			},
+			inventory: {
+				valuePiasters: stock.inventoryValuePiasters,
+				lowStockCount: stock.items.filter((item) => item.quantityOnHand <= item.reorderLevel).length,
+				purchaseCount: purchaseRow.n,
+				purchasePiasters: purchaseRow.piasters,
+				visitsConsumed: consumedRow.n,
 			},
 			cash: {
 				monthCollectedPiasters: report.cashCollectedPiasters,
@@ -283,7 +476,10 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				monthSurplusPiasters: report.netOperatingCashSurplusPiasters,
 				refundsPiasters: report.refundsPiasters,
 				revenueByService: report.revenueByService,
-				daily: asRows<{ day: string; cash: number }>(cashSeries),
+				daily: fillMonthCash(
+					today,
+					asRows<{ day: string; incoming: number; outgoing: number; cash: number }>(cashSeries),
+				),
 			},
 		});
 	})
@@ -323,6 +519,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
 		const q = c.req.query("q")?.trim() ?? "";
+		const phoneQuery = toEnglishDigits(q);
 		const db = c.get("db");
 		const rows = q
 			? await db
@@ -332,6 +529,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 						or(
 							ilike(customers.displayName, `%${q}%`),
 							ilike(customers.phone, `%${q}%`),
+							ilike(customers.phone, `%${phoneQuery}%`),
 							ilike(customers.email, `%${q}%`),
 						),
 					)
@@ -351,14 +549,16 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				acquisitionSource: z.string().optional(),
 			})
 			.parse(await c.req.json());
+		const phone = normalizePhone(body.phone);
+		if (!phone) return c.json({ error: "phone_digits" }, 400);
 		const db = c.get("db");
-		const [dup] = await db.select().from(customers).where(eq(customers.phone, body.phone)).limit(1);
+		const [dup] = await db.select().from(customers).where(eq(customers.phone, phone)).limit(1);
 		if (dup) return c.json({ error: "duplicate_phone", existingId: dup.id }, 409);
 		const [created] = await db
 			.insert(customers)
 			.values({
 				displayName: body.displayName,
-				phone: body.phone,
+				phone,
 				email: body.email,
 				notes: body.notes,
 				acquisitionSource: body.acquisitionSource ?? "admin",
@@ -407,7 +607,33 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		const consents = await db.select().from(consentForms).where(eq(consentForms.customerId, id));
 		const photos = await db.select().from(customerMedia).where(eq(customerMedia.customerId, id));
 		const reminders = await db.select().from(followUps).where(eq(followUps.customerId, id));
-		const plans = await db.select().from(treatmentPlans).where(eq(treatmentPlans.customerId, id));
+		const planRows = await db
+			.select({
+				id: treatmentPlans.id,
+				serviceId: treatmentPlans.serviceId,
+				includedSessionCount: treatmentPlans.includedSessionCount,
+				status: treatmentPlans.status,
+				serviceNameAr: services.nameAr,
+				serviceNameEn: services.nameEn,
+			})
+			.from(treatmentPlans)
+			.innerJoin(services, eq(treatmentPlans.serviceId, services.id))
+			.where(eq(treatmentPlans.customerId, id));
+		const planSessions = planRows.length
+			? await db
+					.select({
+						treatmentPlanId: treatmentSessions.treatmentPlanId,
+					})
+					.from(treatmentSessions)
+			: [];
+		const doneByPlan = new Map<string, number>();
+		for (const session of planSessions) {
+			doneByPlan.set(session.treatmentPlanId, (doneByPlan.get(session.treatmentPlanId) ?? 0) + 1);
+		}
+		const plans = planRows.map((plan) => ({
+			...plan,
+			sessionsDone: doneByPlan.get(plan.id) ?? 0,
+		}));
 		return c.json({ customer, history, payments: money, consents, photos, reminders, plans });
 	})
 	.patch("/customers/:id", async (c) => {
@@ -418,14 +644,24 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 			.object({
 				displayName: z.string().min(1).optional(),
 				phone: z.string().optional().nullable(),
-				email: z.string().email().optional().nullable(),
+				email: z.union([z.string().email(), z.literal(""), z.null()]).optional(),
 				notes: z.string().optional().nullable(),
 			})
 			.parse(await c.req.json());
+		const phone =
+			body.phone === undefined || body.phone === null || body.phone === ""
+				? body.phone
+				: normalizePhone(body.phone);
+		if (body.phone && !phone) return c.json({ error: "phone_digits" }, 400);
 		const db = c.get("db");
 		const [row] = await db
 			.update(customers)
-			.set({ ...body, updatedAt: new Date() })
+			.set({
+				...body,
+				phone,
+				email: body.email === "" ? null : body.email,
+				updatedAt: new Date(),
+			})
 			.where(eq(customers.id, id))
 			.returning();
 		await writeAudit(db, {
@@ -493,7 +729,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				endsAt,
 				status: body.status,
 				unitPricePiasters,
-				publicRef: crypto.randomUUID().slice(0, 8),
+				publicRef: await nextPublicRef(db),
 				slotKey,
 				source: "admin",
 				notes: body.notes ?? null,
@@ -509,7 +745,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 					appointmentId: appointment.id,
 					amountPiasters: Math.round(body.payment.amountEgp * 100),
 					method: body.payment.method,
-					status: "imported",
+					status: "succeeded",
 					source: "staff",
 					collectedOn:
 						body.payment.collectedOn ?? body.startsAt.slice(0, 10),
@@ -517,6 +753,9 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				})
 				.returning();
 			payment = pay;
+		}
+		if (appointment.status === "completed") {
+			await consumeRecipeIfVisitSettled(db, appointment.id, c.get("staff").id);
 		}
 		await writeAudit(db, {
 			actorUserId: c.get("staff").id,
@@ -572,9 +811,12 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		const db = c.get("db");
 		const [service] = await db.select().from(services).where(eq(services.id, body.serviceId)).limit(1);
 		if (!service) return c.json({ error: "service_not_found" }, 404);
-		const minutes = body.durationMinutes ?? service.durationMinutes ?? 60;
+		const minutes = SESSION_MINUTES;
 		const startsAt = new Date(body.startsAt);
 		if (Number.isNaN(startsAt.getTime())) return c.json({ error: "invalid_starts_at" }, 400);
+		if (startsAt.getTime() > Date.now() && !isCustomerBookableSlot(startsAt)) {
+			return c.json({ error: "slot_unavailable" }, 400);
+		}
 		const endsAt = new Date(startsAt.getTime() + minutes * 60_000);
 		const [created] = await db
 			.insert(appointments)
@@ -588,7 +830,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 					body.unitPriceEgp != null
 						? Math.round(body.unitPriceEgp * 100)
 						: service.currentPricePiasters,
-				publicRef: crypto.randomUUID().slice(0, 8),
+				publicRef: await nextPublicRef(db),
 				slotKey: `admin-${startsAt.toISOString()}-${crypto.randomUUID().slice(0, 6)}`,
 				source: "admin",
 				notes: body.notes ?? null,
@@ -611,11 +853,69 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 			.object({
 				customerId: uuid,
 				serviceId: uuid,
-				includedSessionCount: z.number().int().min(1),
+				includedSessionCount: z.number().int().min(1).max(12),
+				sessionStarts: z.array(z.string().min(1)).max(12).optional(),
 			})
 			.parse(await c.req.json());
 		const db = c.get("db");
-		const [plan] = await db.insert(treatmentPlans).values(body).returning();
+		const sessionStarts = body.sessionStarts ?? [];
+		if (sessionStarts.length && sessionStarts.length !== body.includedSessionCount) {
+			return c.json({ error: "session_dates_required" }, 400);
+		}
+		const [service] = await db.select().from(services).where(eq(services.id, body.serviceId)).limit(1);
+		if (!service) return c.json({ error: "service_not_found" }, 404);
+		const starts = sessionStarts.map((value) => new Date(value));
+		if (starts.some((value) => Number.isNaN(value.getTime()))) {
+			return c.json({ error: "invalid_starts_at" }, 400);
+		}
+		for (const startsAt of starts) {
+			if (startsAt.getTime() > Date.now() && !isCustomerBookableSlot(startsAt)) {
+				return c.json({ error: "slot_unavailable" }, 400);
+			}
+			const endsAt = new Date(startsAt.getTime() + SESSION_MINUTES * 60_000);
+			const clash = await db
+				.select({ id: appointments.id })
+				.from(appointments)
+				.where(
+					and(
+						sql`${appointments.status} in ('pending_approval', 'confirmed', 'rescheduled')`,
+						sql`${appointments.startsAt} < ${endsAt}`,
+						sql`${appointments.endsAt} > ${startsAt}`,
+					),
+				)
+				.limit(1);
+			if (clash[0]) return c.json({ error: "slot_taken" }, 409);
+		}
+		const [plan] = await db
+			.insert(treatmentPlans)
+			.values({
+				customerId: body.customerId,
+				serviceId: body.serviceId,
+				includedSessionCount: body.includedSessionCount,
+			})
+			.returning();
+		for (const [index, startsAt] of starts.entries()) {
+			await db.insert(appointments).values({
+				customerId: body.customerId,
+				serviceId: service.id,
+				startsAt,
+				endsAt: new Date(startsAt.getTime() + SESSION_MINUTES * 60_000),
+				status: "confirmed",
+				unitPricePiasters: index === 0 ? service.currentPricePiasters : 0,
+				publicRef: await nextPublicRef(db),
+				slotKey: `plan-${plan.id}-${index + 1}`,
+				source: "admin",
+				notes: `TREATMENT_SESSION|${plan.id}|${index + 1}`,
+				createdByUserId: c.get("staff").id,
+			});
+		}
+		await writeAudit(db, {
+			actorUserId: c.get("staff").id,
+			action: "treatment.create",
+			entityType: "treatment_plan",
+			entityId: plan.id,
+			...requestMeta(c),
+		});
 		return c.json({ plan }, 201);
 	})
 	.post("/sessions", async (c) => {
@@ -636,7 +936,49 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 			})
 			.parse(await c.req.json());
 		try {
-			const result = await redeemSession({ databaseUrl, ...body });
+			const db = c.get("db");
+			const [scheduled] = await db
+				.select({ id: appointments.id })
+				.from(appointments)
+				.where(eq(appointments.notes, `TREATMENT_SESSION|${body.treatmentPlanId}|${body.sessionIndex}`))
+				.limit(1);
+			const result = await redeemSession({
+				databaseUrl,
+				...body,
+				appointmentId: body.appointmentId ?? scheduled?.id,
+			});
+			if (scheduled) {
+				const [done] = await db
+					.update(appointments)
+					.set({ status: "completed", updatedAt: new Date() })
+					.where(eq(appointments.id, scheduled.id))
+					.returning();
+				if (done) await consumeRecipeIfVisitSettled(db, done.id, c.get("staff").id);
+			}
+			const [plan] = await db
+				.select()
+				.from(treatmentPlans)
+				.where(eq(treatmentPlans.id, body.treatmentPlanId))
+				.limit(1);
+			if (plan) {
+				const done = await db
+					.select({ id: treatmentSessions.id })
+					.from(treatmentSessions)
+					.where(eq(treatmentSessions.treatmentPlanId, plan.id));
+				if (done.length >= plan.includedSessionCount && plan.status !== "completed") {
+					await db
+						.update(treatmentPlans)
+						.set({ status: "completed", updatedAt: new Date() })
+						.where(eq(treatmentPlans.id, plan.id));
+				}
+			}
+			await writeAudit(db, {
+				actorUserId: c.get("staff").id,
+				action: "treatment.session",
+				entityType: "treatment_session",
+				entityId: result.sessionId,
+				...requestMeta(c),
+			});
 			return c.json(result, 201);
 		} catch (error) {
 			const code = (error as { code?: string }).code ?? "session_failed";
@@ -696,6 +1038,9 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				collectedOn: body.collectedOn ?? new Date().toISOString().slice(0, 10),
 			})
 			.returning();
+		if (row.appointmentId && (row.status === "succeeded" || row.status === "imported")) {
+			await consumeRecipeIfVisitSettled(db, row.appointmentId, c.get("staff").id);
+		}
 		await writeAudit(db, {
 			actorUserId: c.get("staff").id,
 			action: "payment.create",
@@ -760,6 +1105,10 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				`expenses_piasters,${report.expensesPiasters}`,
 				`net_operating_cash_surplus_piasters,${report.netOperatingCashSurplusPiasters}`,
 				`earned_revenue_piasters,${report.earnedRevenuePiasters}`,
+				`inventory_value_piasters,${report.inventoryValuePiasters}`,
+				`material_purchases_piasters,${report.materialPurchasesPiasters}`,
+				`material_cost_piasters,${report.materialCostPiasters}`,
+				`service_margin_piasters,${report.serviceMarginPiasters}`,
 			];
 			return c.text(lines.join("\n"), 200, {
 				"content-type": "text/csv",
@@ -830,6 +1179,13 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 			.update(followUps)
 			.set({ status: body.status, updatedAt: new Date() })
 			.where(eq(followUps.id, id));
+		await writeAudit(db, {
+			actorUserId: c.get("staff").id,
+			action: "followup.update",
+			entityType: "follow_up",
+			entityId: id,
+			...requestMeta(c),
+		});
 		return c.json({ ok: true });
 	})
 	.get("/waitlist", async (c) => {
@@ -947,16 +1303,75 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
 		const db = c.get("db");
-		return c.json({ items: await db.select().from(inventoryItems) });
+		return c.json(await inventorySnapshot(db));
 	})
 	.post("/inventory", async (c) => {
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
 		const body = z
-			.object({ sku: z.string(), name: z.string(), quantityOnHand: z.number().int().min(0) })
+			.object({
+				sku: z.string().min(1),
+				name: z.string().min(1),
+				quantityOnHand: z.number().min(0).optional(),
+				purchaseQuantity: z.number().min(0).optional(),
+				unit: z.string().min(1).max(24).optional(),
+				purchaseUnit: z.string().min(1).max(24).optional(),
+				contentPerPurchase: z.number().positive().optional(),
+				reorderLevel: z.number().min(0).optional(),
+				unitCostEgp: z.number().min(0).optional(),
+				totalCostEgp: z.number().min(0).optional(),
+				notes: z.string().max(500).optional(),
+			})
 			.parse(await c.req.json());
+		const contentPerPurchase = body.contentPerPurchase ?? 1;
+		const purchaseQuantity = body.purchaseQuantity ?? body.quantityOnHand ?? 0;
+		const stockQty =
+			body.purchaseQuantity != null
+				? stockQuantity(purchaseQuantity, contentPerPurchase)
+				: (body.quantityOnHand ?? 0);
+		const resolved = resolvePurchaseCost({
+			purchaseQuantity: body.purchaseQuantity != null ? purchaseQuantity : stockQty || 1,
+			unitCostEgp: body.unitCostEgp,
+			totalCostEgp: body.totalCostEgp,
+		});
+		if (stockQty > 0 && !resolved) return c.json({ error: "unit_cost_required" }, 400);
+		const unitCostPiasters =
+			resolved && stockQty > 0
+				? stockUnitCostPiasters(resolved.totalCostPiasters, stockQty)
+				: resolved
+					? stockUnitCostPiasters(
+							resolved.purchaseUnitCostPiasters,
+							contentPerPurchase,
+						)
+					: null;
 		const db = c.get("db");
-		const [item] = await db.insert(inventoryItems).values(body).returning();
+		const [item] = await db
+			.insert(inventoryItems)
+			.values({
+				sku: body.sku,
+				name: body.name,
+				quantityOnHand: "0",
+				unit: body.unit ?? "pcs",
+				purchaseUnit: body.purchaseUnit ?? body.unit ?? "pcs",
+				contentPerPurchase: qtyText(contentPerPurchase),
+				reorderLevel: qtyText(body.reorderLevel ?? 0),
+				unitCostPiasters,
+				notes: body.notes ?? null,
+			})
+			.returning();
+		if (unitCostPiasters != null) await recordPrice(db, item.id, unitCostPiasters);
+		if (stockQty > 0 && unitCostPiasters != null && resolved) {
+			await addLot(
+				db,
+				item,
+				stockQty,
+				unitCostPiasters,
+				c.get("staff").id,
+				"opening",
+				true,
+				resolved.totalCostPiasters,
+			);
+		}
 		await writeAudit(db, {
 			actorUserId: c.get("staff").id,
 			action: "inventory.create",
@@ -975,12 +1390,15 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 					z.object({
 						sku: z.string().min(1),
 						name: z.string().min(1),
-						quantityOnHand: z.number().int().min(0),
+						quantityOnHand: z.number().min(0),
+						unit: z.string().optional(),
+						unitCostEgp: z.number().min(0).optional(),
 					}),
 				),
 			})
 			.parse(await c.req.json());
 		const db = c.get("db");
+		const staffId = c.get("staff").id;
 		let upserted = 0;
 		for (const row of body.rows) {
 			const existing = await db
@@ -988,17 +1406,39 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				.from(inventoryItems)
 				.where(eq(inventoryItems.sku, row.sku))
 				.limit(1);
+			const unitCostPiasters =
+				row.unitCostEgp != null ? Math.round(row.unitCostEgp * 100) : existing[0]?.unitCostPiasters ?? 0;
 			if (existing[0]) {
 				await db
 					.update(inventoryItems)
 					.set({
 						name: row.name,
-						quantityOnHand: row.quantityOnHand,
+						unit: row.unit ?? existing[0].unit,
 						updatedAt: new Date(),
 					})
 					.where(eq(inventoryItems.id, existing[0].id));
+				const currentQty = asNumber(existing[0].quantityOnHand);
+				const delta = row.quantityOnHand - currentQty;
+				if (delta > 0) {
+					await addLot(db, existing[0], delta, unitCostPiasters, staffId, "bulk restock", true);
+				} else if (delta < 0) {
+					await consumeStock(db, existing[0].id, -delta, staffId, "bulk use");
+				}
 			} else {
-				await db.insert(inventoryItems).values(row);
+				const [item] = await db
+					.insert(inventoryItems)
+					.values({
+						sku: row.sku,
+						name: row.name,
+						quantityOnHand: "0",
+						unit: row.unit ?? "pcs",
+						unitCostPiasters: row.unitCostEgp != null ? unitCostPiasters : null,
+					})
+					.returning();
+				if (row.unitCostEgp != null) await recordPrice(db, item.id, unitCostPiasters);
+				if (row.quantityOnHand > 0) {
+					await addLot(db, item, row.quantityOnHand, unitCostPiasters, staffId, "bulk opening", row.unitCostEgp != null);
+				}
 			}
 			upserted += 1;
 		}
@@ -1010,12 +1450,176 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		});
 		return c.json({ upserted });
 	})
+	.patch("/inventory/:id/price", async (c) => {
+		const databaseUrl = dbUrl(c.env);
+		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
+		const itemId = uuid.parse(c.req.param("id"));
+		const body = z
+			.object({
+				unitCostEgp: z.number().min(0).optional(),
+				purchaseUnitCostEgp: z.number().min(0).optional(),
+			})
+			.parse(await c.req.json());
+		const db = c.get("db");
+		const [item] = await db.select().from(inventoryItems).where(eq(inventoryItems.id, itemId)).limit(1);
+		if (!item) return c.json({ error: "not_found" }, 404);
+		const content = asNumber(item.contentPerPurchase) || 1;
+		const unitCostPiasters =
+			body.unitCostEgp != null
+				? Math.round(body.unitCostEgp * 100)
+				: body.purchaseUnitCostEgp != null
+					? Math.round((body.purchaseUnitCostEgp * 100) / content)
+					: null;
+		if (unitCostPiasters == null) return c.json({ error: "unit_cost_required" }, 400);
+		await setCurrentPrice(db, itemId, unitCostPiasters);
+		await writeAudit(db, {
+			actorUserId: c.get("staff").id,
+			action: "inventory.price",
+			entityType: "inventory_item",
+			entityId: itemId,
+			...requestMeta(c),
+		});
+		return c.json({ ok: true });
+	})
+	.post("/inventory/:id/restock", async (c) => {
+		const databaseUrl = dbUrl(c.env);
+		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
+		const itemId = uuid.parse(c.req.param("id"));
+		const body = z
+			.object({
+				quantity: z.number().positive().optional(),
+				purchaseQuantity: z.number().positive().optional(),
+				unitCostEgp: z.number().min(0).optional(),
+				purchaseUnitCostEgp: z.number().min(0).optional(),
+				totalCostEgp: z.number().min(0).optional(),
+			})
+			.parse(await c.req.json());
+		const db = c.get("db");
+		const [item] = await db.select().from(inventoryItems).where(eq(inventoryItems.id, itemId)).limit(1);
+		if (!item) return c.json({ error: "not_found" }, 404);
+		const content = asNumber(item.contentPerPurchase) || 1;
+		const purchaseQuantity = body.purchaseQuantity ?? body.quantity;
+		if (!purchaseQuantity) return c.json({ error: "quantity_required" }, 400);
+		const stockQty = body.purchaseQuantity != null ? stockQuantity(purchaseQuantity, content) : purchaseQuantity;
+		const resolved = resolvePurchaseCost({
+			purchaseQuantity,
+			unitCostEgp: body.purchaseUnitCostEgp ?? (body.purchaseQuantity != null ? body.unitCostEgp : undefined),
+			totalCostEgp: body.totalCostEgp,
+		});
+		const unitCostPiasters = resolved
+			? stockUnitCostPiasters(resolved.totalCostPiasters, stockQty)
+			: body.unitCostEgp != null
+				? Math.round(body.unitCostEgp * 100)
+				: item.unitCostPiasters;
+		if (unitCostPiasters == null) return c.json({ error: "unit_cost_required" }, 400);
+		const receipt = await addLot(
+			db,
+			item,
+			stockQty,
+			unitCostPiasters,
+			c.get("staff").id,
+			"restock",
+			true,
+			resolved?.totalCostPiasters,
+		);
+		await writeAudit(db, {
+			actorUserId: c.get("staff").id,
+			action: "inventory.move",
+			entityType: "inventory_item",
+			entityId: itemId,
+			...requestMeta(c),
+		});
+		const [updated] = await db
+			.select({ quantityOnHand: inventoryItems.quantityOnHand })
+			.from(inventoryItems)
+			.where(eq(inventoryItems.id, itemId))
+			.limit(1);
+		return c.json({
+			ok: true,
+			receiptId: receipt?.movementId ?? null,
+			stockQuantity: stockQty,
+			quantityOnHand: asNumber(updated?.quantityOnHand),
+		});
+	})
+	.post("/inventory/receipts/:id/reverse", async (c) => {
+		const databaseUrl = dbUrl(c.env);
+		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
+		const movementId = uuid.parse(c.req.param("id"));
+		const db = c.get("db");
+		const result = await reverseRestock(db, movementId, c.get("staff").id);
+		if ("error" in result) {
+			return c.json({ error: result.error }, result.error === "not_found" ? 404 : 409);
+		}
+		await writeAudit(db, {
+			actorUserId: c.get("staff").id,
+			action: "inventory.move",
+			entityType: "inventory_item",
+			entityId: result.itemId,
+			...requestMeta(c),
+		});
+		return c.json({ ok: true });
+	})
+	.post("/inventory/receipts/:id/invoice", async (c) => {
+		const databaseUrl = dbUrl(c.env);
+		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
+		const movementId = uuid.parse(c.req.param("id"));
+		const form = await c.req.formData();
+		const file = form.get("file");
+		if (!(file instanceof File)) return c.json({ error: "file_required" }, 400);
+		const bytes = new Uint8Array(await file.arrayBuffer());
+		if (bytes.byteLength === 0 || bytes.byteLength > 8_000_000) {
+			return c.json({ error: "file_too_large" }, 400);
+		}
+		const pdf = bytes.length > 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
+		const imageType = sniffImageType(bytes);
+		const contentType = pdf ? "application/pdf" : imageType;
+		if (!contentType) return c.json({ error: "unsupported_type" }, 400);
+		const bucket = privateRecords(c.env);
+		if (!bucket) return c.json({ error: "r2_not_configured" }, 503);
+		const db = c.get("db");
+		const [movement] = await db
+			.select()
+			.from(inventoryMovements)
+			.where(eq(inventoryMovements.id, movementId))
+			.limit(1);
+		if (!movement || movement.reversedAt) return c.json({ error: "not_found" }, 404);
+		const key = `invoice-${movementId}`;
+		await putObject(bucket, key, bytes, contentType);
+		await db
+			.update(inventoryMovements)
+			.set({
+				invoiceKey: key,
+				invoiceContentType: contentType,
+				updatedAt: new Date(),
+			})
+			.where(eq(inventoryMovements.id, movementId));
+		return c.json({ ok: true });
+	})
+	.get("/inventory/receipts/:id/invoice", async (c) => {
+		const movementId = uuid.parse(c.req.param("id"));
+		const db = c.get("db");
+		const [movement] = await db
+			.select()
+			.from(inventoryMovements)
+			.where(eq(inventoryMovements.id, movementId))
+			.limit(1);
+		if (!movement?.invoiceKey) return c.json({ error: "not_found" }, 404);
+		const bucket = privateRecords(c.env);
+		if (!bucket) return c.json({ error: "r2_not_configured" }, 503);
+		const object = await getObject(bucket, movement.invoiceKey);
+		if (!object) return c.json({ error: "not_found" }, 404);
+		return new Response(object.body, {
+			headers: {
+				"content-type": movement.invoiceContentType ?? "application/octet-stream",
+				"cache-control": "private, no-store",
+			},
+		});
+	})
 	.get("/recipes", async (c) => {
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
 		const db = c.get("db");
-		const rows = await db.select().from(settings).where(eq(settings.key, "service.recipes"));
-		return c.json({ recipes: (rows[0]?.value as Record<string, unknown>) ?? {} });
+		return c.json({ recipes: await costedRecipes(db) });
 	})
 	.put("/recipes/:serviceId", async (c) => {
 		const databaseUrl = dbUrl(c.env);
@@ -1111,21 +1715,21 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
 		const itemId = uuid.parse(c.req.param("id"));
 		const body = z
-			.object({ quantityDelta: z.number().int(), reason: z.string() })
+			.object({ quantityDelta: z.number(), reason: z.string() })
 			.parse(await c.req.json());
+		if (body.quantityDelta === 0) return c.json({ error: "quantity_required" }, 400);
 		const db = c.get("db");
-		await db.insert(inventoryMovements).values({
-			itemId,
-			quantityDelta: body.quantityDelta,
-			reason: body.reason,
-			createdByUserId: c.get("staff").id,
-		});
-		await db
-			.update(inventoryItems)
-			.set({
-				quantityOnHand: sql`${inventoryItems.quantityOnHand} + ${body.quantityDelta}`,
-			})
-			.where(eq(inventoryItems.id, itemId));
+		const [item] = await db.select().from(inventoryItems).where(eq(inventoryItems.id, itemId)).limit(1);
+		if (!item) return c.json({ error: "not_found" }, 404);
+		if (body.quantityDelta > 0) {
+			if (item.unitCostPiasters == null) return c.json({ error: "unit_cost_required" }, 400);
+			await addLot(db, item, body.quantityDelta, item.unitCostPiasters, c.get("staff").id, body.reason, true);
+		} else {
+			if (asNumber(item.quantityOnHand) < -body.quantityDelta) {
+				return c.json({ error: "insufficient_stock" }, 400);
+			}
+			await consumeStock(db, itemId, -body.quantityDelta, c.get("staff").id, body.reason);
+		}
 		await writeAudit(db, {
 			actorUserId: c.get("staff").id,
 			action: "inventory.move",
@@ -1291,7 +1895,25 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
 		const db = c.get("db");
-		const rows = await db.select().from(payments).orderBy(desc(payments.createdAt)).limit(200);
+		const rows = await db
+			.select({
+				id: payments.id,
+				customerId: payments.customerId,
+				appointmentId: payments.appointmentId,
+				amountPiasters: payments.amountPiasters,
+				method: payments.method,
+				status: payments.status,
+				source: payments.source,
+				collectedOn: payments.collectedOn,
+				notes: payments.notes,
+				createdAt: payments.createdAt,
+				customerName: customers.displayName,
+				customerPhone: customers.phone,
+			})
+			.from(payments)
+			.innerJoin(customers, eq(payments.customerId, customers.id))
+			.orderBy(desc(payments.createdAt))
+			.limit(200);
 		return c.json({ payments: rows });
 	})
 	.get("/expenses", async (c) => {
@@ -1306,19 +1928,79 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
 		const db = c.get("db");
 		const rows = await db
-			.select()
+			.select({
+				id: treatmentPlans.id,
+				customerId: treatmentPlans.customerId,
+				serviceId: treatmentPlans.serviceId,
+				includedSessionCount: treatmentPlans.includedSessionCount,
+				status: treatmentPlans.status,
+				createdAt: treatmentPlans.createdAt,
+				customerName: customers.displayName,
+				customerPhone: customers.phone,
+				serviceNameAr: services.nameAr,
+				serviceNameEn: services.nameEn,
+			})
 			.from(treatmentPlans)
+			.innerJoin(customers, eq(treatmentPlans.customerId, customers.id))
+			.innerJoin(services, eq(treatmentPlans.serviceId, services.id))
 			.orderBy(desc(treatmentPlans.createdAt))
 			.limit(200);
-		return c.json({ plans: rows });
+		const sessions = await db
+			.select({
+				treatmentPlanId: treatmentSessions.treatmentPlanId,
+				sessionIndex: treatmentSessions.sessionIndex,
+			})
+			.from(treatmentSessions);
+		const doneByPlan = new Map<string, number>();
+		for (const session of sessions) {
+			doneByPlan.set(session.treatmentPlanId, (doneByPlan.get(session.treatmentPlanId) ?? 0) + 1);
+		}
+		const scheduled = await db
+			.select({
+				notes: appointments.notes,
+				startsAt: appointments.startsAt,
+				status: appointments.status,
+			})
+			.from(appointments)
+			.where(sql`${appointments.notes} like 'TREATMENT_SESSION|%'`);
+		const scheduleByPlan = new Map<string, Array<{ sessionIndex: number; startsAt: Date; status: string }>>();
+		for (const row of scheduled) {
+			const [, planId, index] = (row.notes ?? "").split("|");
+			if (!planId || !index) continue;
+			const list = scheduleByPlan.get(planId) ?? [];
+			list.push({ sessionIndex: Number(index), startsAt: row.startsAt, status: row.status });
+			scheduleByPlan.set(planId, list);
+		}
+		return c.json({
+			plans: rows.map((row) => ({
+				...row,
+				sessionsDone: doneByPlan.get(row.id) ?? 0,
+				schedule: (scheduleByPlan.get(row.id) ?? []).sort((a, b) => a.sessionIndex - b.sessionIndex),
+			})),
+		});
 	})
 	.get("/sessions", async (c) => {
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
 		const db = c.get("db");
 		const rows = await db
-			.select()
+			.select({
+				id: treatmentSessions.id,
+				treatmentPlanId: treatmentSessions.treatmentPlanId,
+				sessionIndex: treatmentSessions.sessionIndex,
+				completedAt: treatmentSessions.completedAt,
+				createdAt: treatmentSessions.createdAt,
+				notes: treatmentSessions.notes,
+				customerId: treatmentPlans.customerId,
+				customerName: customers.displayName,
+				serviceNameAr: services.nameAr,
+				serviceNameEn: services.nameEn,
+				includedSessionCount: treatmentPlans.includedSessionCount,
+			})
 			.from(treatmentSessions)
+			.innerJoin(treatmentPlans, eq(treatmentSessions.treatmentPlanId, treatmentPlans.id))
+			.innerJoin(customers, eq(treatmentPlans.customerId, customers.id))
+			.innerJoin(services, eq(treatmentPlans.serviceId, services.id))
 			.orderBy(desc(treatmentSessions.createdAt))
 			.limit(200);
 		return c.json({ sessions: rows });
@@ -1332,6 +2014,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				currentPricePiasters: z.number().int().positive().optional(),
 				bookingEnabled: z.boolean().optional(),
 				durationMinutes: z.number().int().positive().nullable().optional(),
+				imageKey: z.string().min(1).max(240).nullable().optional(),
 			})
 			.parse(await c.req.json());
 		const db = c.get("db");
@@ -1353,7 +2036,23 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 		const databaseUrl = dbUrl(c.env);
 		if (!databaseUrl) return c.json({ error: "database_not_configured" }, 503);
 		const db = c.get("db");
-		const rows = await db.select().from(auditLogs).orderBy(desc(auditLogs.createdAt)).limit(500);
+		const rows = await db
+			.select({
+				id: auditLogs.id,
+				action: auditLogs.action,
+				entityType: auditLogs.entityType,
+				entityId: auditLogs.entityId,
+				actorUserId: auditLogs.actorUserId,
+				ip: auditLogs.ip,
+				userAgent: auditLogs.userAgent,
+				requestId: auditLogs.requestId,
+				createdAt: auditLogs.createdAt,
+				actorEmail: users.email,
+			})
+			.from(auditLogs)
+			.leftJoin(users, eq(auditLogs.actorUserId, users.id))
+			.orderBy(desc(auditLogs.createdAt))
+			.limit(500);
 		if (c.req.query("format") === "csv") {
 			const lines = [
 				"createdAt,action,entityType,entityId,actorUserId,ip,userAgent,requestId",
@@ -1380,6 +2079,7 @@ export const adminOpsRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables
 				...row,
 				device: row.userAgent ?? null,
 				sessionHint: row.requestId ?? null,
+				category: auditCategory(row.action),
 			})),
 			valuable: true,
 			hint: "Each admin action records IP, device (user-agent), and Cloudflare request id.",

@@ -10,15 +10,33 @@ import {
 	egpFromPiasters,
 	piastersFromEgp,
 } from "@/lib/admin-api";
+import { prepareImage } from "@/lib/image-prepare";
+import { publicServiceImage } from "../../shared/service-images";
+import { serviceColor } from "../../shared/service-colors";
+import { formatStudioDateTime } from "@/lib/studio-time";
+import { AdminCreateFold, AdminRowFold } from "@/components/admin-fold";
 
 function useToken() {
 	const { getToken } = useAuth();
 	return getToken;
 }
 
-function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {
+function Panel({
+	children,
+	className = "",
+	style,
+}: {
+	children: ReactNode;
+	className?: string;
+	style?: { borderInlineStartColor?: string };
+}) {
 	return (
-		<div className={`rounded-2xl border border-nude bg-white/55 p-4 ${className}`}>{children}</div>
+		<div
+			className={`rounded-2xl border border-rose-brown/25 bg-white p-4 shadow-sm ${className}`}
+			style={style}
+		>
+			{children}
+		</div>
 	);
 }
 
@@ -86,7 +104,7 @@ export function AdminAppointmentsPage() {
 				<option value="">{t("admin.filterAll")}</option>
 				{APPOINTMENT_STATUSES.map((value) => (
 					<option key={value} value={value}>
-						{value}
+						{t(`portal.status.${value}`)}
 					</option>
 				))}
 			</select>
@@ -104,8 +122,8 @@ export function AdminAppointmentsPage() {
 										{row.customerPhone ? ` · ${row.customerPhone}` : ""}
 									</p>
 									<p className="text-xs text-deep-brown/55">
-										{row.publicRef} · {new Date(row.startsAt).toLocaleString()} ·{" "}
-										{egpFromPiasters(row.unitPricePiasters)} EGP
+										{row.publicRef} · {new Date(row.startsAt).toLocaleString(i18n.language === "ar" ? "ar-EG" : "en-GB", { numberingSystem: "latn" })} ·{" "}
+										{egpFromPiasters(row.unitPricePiasters)} {t("book.egp")}
 									</p>
 								</div>
 								<select
@@ -116,7 +134,7 @@ export function AdminAppointmentsPage() {
 								>
 									{APPOINTMENT_STATUSES.map((value) => (
 										<option key={value} value={value}>
-											{value}
+											{t(`portal.status.${value}`)}
 										</option>
 									))}
 								</select>
@@ -524,12 +542,29 @@ export function AdminBackupPage() {
 }
 
 export function AdminPaymentsPage({ embedded = false }: { embedded?: boolean }) {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
 	const getToken = useToken();
 	const queryClient = useQueryClient();
 	const [customerId, setCustomerId] = useState("");
+	const [appointmentId, setAppointmentId] = useState("");
 	const [amountEgp, setAmountEgp] = useState("");
 	const [method, setMethod] = useState("cash");
+	const [notes, setNotes] = useState("");
+	const appointments = useQuery({
+		queryKey: ["admin-appointments", ""],
+		queryFn: () =>
+			adminJson<{
+				appointments: Array<{
+					id: string;
+					customerId: string;
+					startsAt: string;
+					status: string;
+					publicRef: string;
+					serviceNameEn: string;
+					serviceNameAr: string;
+				}>;
+			}>("/api/admin/appointments", getToken),
+	});
 	const customers = useQuery({
 		queryKey: ["customers", ""],
 		queryFn: () =>
@@ -547,6 +582,8 @@ export function AdminPaymentsPage({ embedded = false }: { embedded?: boolean }) 
 					status: string;
 					collectedOn: string | null;
 					createdAt: string;
+					customerName: string;
+					notes: string | null;
 				}>;
 			}>("/api/admin/payments", getToken),
 	});
@@ -556,19 +593,35 @@ export function AdminPaymentsPage({ embedded = false }: { embedded?: boolean }) 
 				method: "POST",
 				body: JSON.stringify({
 					customerId,
+					appointmentId: appointmentId || undefined,
 					amountPiasters: piastersFromEgp(Number(amountEgp)),
 					method,
 					status: "succeeded",
+					notes: notes.trim() || undefined,
 				}),
 			}),
 		onSuccess: () => {
 			setAmountEgp("");
+			setNotes("");
+			setAppointmentId("");
 			void queryClient.invalidateQueries({ queryKey: ["admin-payments"] });
+			void queryClient.invalidateQueries({ queryKey: ["admin-inventory"] });
+			void queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
+			void queryClient.invalidateQueries({ queryKey: ["reports"] });
 		},
 	});
+	const incoming = (query.data?.payments ?? [])
+		.filter((row) => row.status === "succeeded" || row.status === "imported")
+		.reduce((sum, row) => sum + row.amountPiasters, 0);
 	return (
 		<section className="space-y-4">
 			{embedded ? null : <h1 className="font-serif text-4xl">{t("admin.payments")}</h1>}
+			<Panel>
+				<p className="text-xs uppercase tracking-wide text-deep-brown/55">{t("admin.moneyIn")}</p>
+				<p className="mt-1 font-serif text-3xl">{egpFromPiasters(incoming)} {t("book.egp")}</p>
+				<p className="mt-1 text-sm text-deep-brown/65">{t("admin.moneyInHelp")}</p>
+			</Panel>
+			<AdminCreateFold label={t("admin.recordPayment")}>
 			<Panel>
 				<form
 					className="grid gap-3 md:grid-cols-4"
@@ -592,7 +645,24 @@ export function AdminPaymentsPage({ embedded = false }: { embedded?: boolean }) 
 							))}
 						</select>
 					</Field>
-					<Field label="EGP">
+					<Field label={t("admin.paidSession")}>
+						<select
+							className={inputClass}
+							value={appointmentId}
+							onChange={(e) => setAppointmentId(e.target.value)}
+							required
+						>
+							<option value="">{t("admin.selectSession")}</option>
+							{(appointments.data?.appointments ?? [])
+								.filter((row) => row.customerId === customerId)
+								.map((row) => (
+									<option key={row.id} value={row.id}>
+										{row.publicRef} · {i18n.language === "ar" ? row.serviceNameAr : row.serviceNameEn}
+									</option>
+								))}
+						</select>
+					</Field>
+					<Field label={t("book.egp")}>
 						<input
 							className={inputClass}
 							type="number"
@@ -606,10 +676,13 @@ export function AdminPaymentsPage({ embedded = false }: { embedded?: boolean }) 
 						<select className={inputClass} value={method} onChange={(e) => setMethod(e.target.value)}>
 							{["cash", "instapay", "vodafone_cash", "bank_transfer", "card", "other"].map((m) => (
 								<option key={m} value={m}>
-									{m}
+									{t(`admin.payMethod.${m}`)}
 								</option>
 							))}
 						</select>
+					</Field>
+					<Field label={t("admin.paymentNotes")}>
+						<input className={inputClass} value={notes} onChange={(e) => setNotes(e.target.value)} />
 					</Field>
 					<div className="flex items-end">
 						<Button type="submit" disabled={create.isPending}>
@@ -618,12 +691,14 @@ export function AdminPaymentsPage({ embedded = false }: { embedded?: boolean }) 
 					</div>
 				</form>
 			</Panel>
+			</AdminCreateFold>
 			<ul className="space-y-2">
 				{(query.data?.payments ?? []).map((row) => (
 					<li key={row.id}>
 						<Panel className="flex justify-between gap-2 text-sm">
 							<span>
-								{egpFromPiasters(row.amountPiasters)} EGP · {row.method} · {row.status}
+								{row.customerName} · {egpFromPiasters(row.amountPiasters)} {t("book.egp")} · {t(`admin.payMethod.${row.method}`, { defaultValue: row.method })}
+								{row.notes ? ` · ${row.notes}` : ""}
 							</span>
 							<span className="text-deep-brown/55">
 								{row.collectedOn ?? new Date(row.createdAt).toLocaleDateString()}
@@ -641,7 +716,7 @@ export function AdminExpensesPage({ embedded = false }: { embedded?: boolean }) 
 	const getToken = useToken();
 	const queryClient = useQueryClient();
 	const [amountEgp, setAmountEgp] = useState("");
-	const [category, setCategory] = useState("supplies");
+	const [category, setCategory] = useState("rent");
 	const [incurredOn, setIncurredOn] = useState(new Date().toISOString().slice(0, 10));
 	const [notes, setNotes] = useState("");
 	const query = useQuery({
@@ -672,11 +747,20 @@ export function AdminExpensesPage({ embedded = false }: { embedded?: boolean }) 
 			setAmountEgp("");
 			setNotes("");
 			void queryClient.invalidateQueries({ queryKey: ["admin-expenses"] });
+			void queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
+			void queryClient.invalidateQueries({ queryKey: ["reports"] });
 		},
 	});
+	const outgoing = (query.data?.expenses ?? []).reduce((sum, row) => sum + row.amountPiasters, 0);
 	return (
 		<section className="space-y-4">
 			{embedded ? null : <h1 className="font-serif text-4xl">{t("admin.expenses")}</h1>}
+			<Panel>
+				<p className="text-xs uppercase tracking-wide text-deep-brown/55">{t("admin.moneyOut")}</p>
+				<p className="mt-1 font-serif text-3xl">{egpFromPiasters(outgoing)} {t("book.egp")}</p>
+				<p className="mt-1 text-sm text-deep-brown/65">{t("admin.moneyOutHelp")}</p>
+			</Panel>
+			<AdminCreateFold label={t("admin.addExpense")}>
 			<Panel>
 				<form
 					className="grid gap-3 md:grid-cols-4"
@@ -685,7 +769,7 @@ export function AdminExpensesPage({ embedded = false }: { embedded?: boolean }) 
 						create.mutate();
 					}}
 				>
-					<Field label="EGP">
+					<Field label={t("book.egp")}>
 						<input
 							className={inputClass}
 							type="number"
@@ -697,7 +781,13 @@ export function AdminExpensesPage({ embedded = false }: { embedded?: boolean }) 
 						/>
 					</Field>
 					<Field label={t("admin.category")}>
-						<input className={inputClass} value={category} onChange={(e) => setCategory(e.target.value)} required />
+						<select className={inputClass} value={category} onChange={(e) => setCategory(e.target.value)}>
+							{["rent", "supplies", "salaries", "utilities", "marketing", "equipment", "other"].map((item) => (
+								<option key={item} value={item}>
+									{t(`admin.expense.${item}`)}
+								</option>
+							))}
+						</select>
 					</Field>
 					<Field label={t("admin.date")}>
 						<input
@@ -718,12 +808,13 @@ export function AdminExpensesPage({ embedded = false }: { embedded?: boolean }) 
 					</div>
 				</form>
 			</Panel>
+			</AdminCreateFold>
 			<ul className="space-y-2">
 				{(query.data?.expenses ?? []).map((row) => (
 					<li key={row.id}>
 						<Panel className="flex justify-between gap-2 text-sm">
 							<span>
-								{egpFromPiasters(row.amountPiasters)} EGP · {row.category}
+								{egpFromPiasters(row.amountPiasters)} {t("book.egp")} · {t(`admin.expense.${row.category}`, { defaultValue: row.category })}
 								{row.notes ? ` · ${row.notes}` : ""}
 							</span>
 							<span className="text-deep-brown/55">{row.incurredOn}</span>
@@ -743,6 +834,8 @@ type ServiceRow = {
 	currentPricePiasters: number;
 	bookingEnabled: boolean;
 	durationMinutes: number | null;
+	imageKey: string | null;
+	color?: string | null;
 };
 
 export function AdminServicesPage({ mode = "services" }: { mode?: "services" | "prices" }) {
@@ -751,7 +844,57 @@ export function AdminServicesPage({ mode = "services" }: { mode?: "services" | "
 	const queryClient = useQueryClient();
 	const query = useQuery({
 		queryKey: ["admin-services"],
-		queryFn: () => adminJson<{ services: ServiceRow[] }>("/api/admin/services", getToken),
+		queryFn: () =>
+			adminJson<{
+				services: ServiceRow[];
+				categories: Array<{ slug: string; nameAr: string; nameEn: string }>;
+			}>("/api/admin/services", getToken),
+	});
+	const [newNameEn, setNewNameEn] = useState("");
+	const [newNameAr, setNewNameAr] = useState("");
+	const [newPrice, setNewPrice] = useState("");
+	const [newCategory, setNewCategory] = useState("brows");
+	const [newBooking, setNewBooking] = useState(true);
+	const [newPhoto, setNewPhoto] = useState<File | null>(null);
+	const [createError, setCreateError] = useState("");
+	const createService = useMutation({
+		mutationFn: async () => {
+			let imageKey: string | undefined;
+			if (newPhoto) {
+				const prepared = await prepareImage(newPhoto);
+				const form = new FormData();
+				form.set("file", prepared.file);
+				form.set("thumb", prepared.thumb);
+				form.set("storage", "public");
+				form.set("purpose", "service");
+				const token = await getToken();
+				const headers = new Headers();
+				if (token) headers.set("Authorization", `Bearer ${token}`);
+				const response = await fetch("/api/admin/media/upload", { method: "POST", headers, body: form });
+				if (!response.ok) throw new Error("upload_failed");
+				imageKey = ((await response.json()) as { key: string }).key;
+			}
+			return adminJson("/api/admin/services", getToken, {
+				method: "POST",
+				body: JSON.stringify({
+					nameEn: newNameEn.trim(),
+					nameAr: newNameAr.trim(),
+					categorySlug: newCategory,
+					priceEgp: Number(newPrice),
+					bookingEnabled: newBooking,
+					imageKey,
+				}),
+			});
+		},
+		onSuccess: () => {
+			setNewNameEn("");
+			setNewNameAr("");
+			setNewPrice("");
+			setNewPhoto(null);
+			setCreateError("");
+			void queryClient.invalidateQueries({ queryKey: ["admin-services"] });
+		},
+		onError: (err) => setCreateError(err instanceof Error ? err.message : "failed"),
 	});
 	const patch = useMutation({
 		mutationFn: ({
@@ -759,7 +902,12 @@ export function AdminServicesPage({ mode = "services" }: { mode?: "services" | "
 			body,
 		}: {
 			id: string;
-			body: { currentPricePiasters?: number; bookingEnabled?: boolean; durationMinutes?: number | null };
+			body: {
+				currentPricePiasters?: number;
+				bookingEnabled?: boolean;
+				durationMinutes?: number | null;
+				imageKey?: string | null;
+			};
 		}) =>
 			adminJson(`/api/admin/services/${id}`, getToken, {
 				method: "PATCH",
@@ -775,17 +923,132 @@ export function AdminServicesPage({ mode = "services" }: { mode?: "services" | "
 			<p className="text-sm text-deep-brown/70">
 				{mode === "prices" ? t("admin.pricesHelp") : t("admin.servicesHelp")}
 			</p>
-			<ul className="space-y-3">
-				{(query.data?.services ?? []).map((service) => (
+			{mode === "services" ? (
+				<AdminCreateFold label={t("admin.addService")}>
+				<Panel className="space-y-3">
+					<form
+						className="grid gap-3 md:grid-cols-2"
+						onSubmit={(event) => {
+							event.preventDefault();
+							if (!newNameEn.trim() || !newNameAr.trim() || !(Number(newPrice) > 0)) {
+								setCreateError(t("admin.serviceRequired"));
+								return;
+							}
+							createService.mutate();
+						}}
+					>
+						<input className={inputClass} placeholder={t("admin.serviceNameEn")} value={newNameEn} onChange={(e) => setNewNameEn(e.target.value)} required />
+						<input className={inputClass} placeholder={t("admin.serviceNameAr")} value={newNameAr} onChange={(e) => setNewNameAr(e.target.value)} required />
+						<input className={inputClass} type="number" min="1" step="0.01" placeholder={t("book.egp")} value={newPrice} onChange={(e) => setNewPrice(e.target.value)} required />
+						<select className={inputClass} value={newCategory} onChange={(e) => setNewCategory(e.target.value)}>
+							{(query.data?.categories ?? []).map((category) => (
+								<option key={category.slug} value={category.slug}>
+									{i18n.language === "ar" ? category.nameAr : category.nameEn}
+								</option>
+							))}
+						</select>
+						<label className="flex items-center gap-2 text-sm">
+							<input type="checkbox" checked={newBooking} onChange={(e) => setNewBooking(e.target.checked)} />
+							{t("admin.bookingEnabled")}
+						</label>
+						<label className="text-sm">
+							{t("admin.servicePhoto")}
+							<input
+								className="mt-1 block w-full text-sm"
+								type="file"
+								accept="image/jpeg,image/png,image/webp"
+								onChange={(e) => setNewPhoto(e.target.files?.[0] ?? null)}
+							/>
+						</label>
+						<div className="md:col-span-2">
+							<Button type="submit" disabled={createService.isPending}>
+								{t("admin.saveService")}
+							</Button>
+							{createError ? <p className="mt-2 text-sm text-rose-brown">{createError}</p> : null}
+						</div>
+					</form>
+				</Panel>
+				</AdminCreateFold>
+			) : null}
+			<ul className="space-y-2">
+				{(query.data?.services ?? []).map((service) => {
+					const image = publicServiceImage(service.imageKey, service.slug);
+					const color = serviceColor(service.slug, service.color);
+					return (
 					<li key={service.id}>
-						<Panel className="space-y-3">
-							<div className="flex flex-wrap items-center justify-between gap-2">
-								<div>
-									<p className="font-medium">
+						<AdminRowFold
+							summary={
+								<div className="flex items-center gap-3">
+									{image ? (
+										<img src={image} alt="" className="h-12 w-12 rounded-lg object-cover" />
+									) : (
+										<div className="h-12 w-12 rounded-lg bg-nude/40" />
+									)}
+									<div className="min-w-0">
+										<p className="flex items-center gap-2 font-medium">
+											<span className="inline-block h-3 w-3 rounded-full" style={{ backgroundColor: color }} />
+											{i18n.language === "ar" ? service.nameAr : service.nameEn}
+										</p>
+										<p className="text-xs text-deep-brown/60">
+											{egpFromPiasters(service.currentPricePiasters)} {t("book.egp")}
+											{" · "}
+											{service.bookingEnabled ? t("admin.bookingEnabled") : t("admin.bookingClosed")}
+										</p>
+									</div>
+								</div>
+							}
+						>
+							<div className="flex flex-wrap items-start gap-4">
+								{image ? (
+									<img src={image} alt="" className="h-24 w-24 rounded-xl object-cover" />
+								) : (
+									<div className="h-24 w-24 rounded-xl bg-nude/40" />
+								)}
+								<div className="min-w-0 flex-1 space-y-2">
+									<p className="flex items-center gap-2 font-medium">
+										<span
+											className="inline-block h-3 w-3 rounded-full"
+											style={{ backgroundColor: serviceColor(service.slug, service.color) }}
+										/>
 										{i18n.language === "ar" ? service.nameAr : service.nameEn}
 									</p>
 									<p className="text-xs text-deep-brown/55">{service.slug}</p>
+									<p className="text-xs text-deep-brown/70">{t("admin.servicePhotoWhere")}</p>
+									<label className="inline-flex cursor-pointer text-sm underline">
+										{t("admin.replaceServicePhoto")}
+										<input
+											type="file"
+											accept="image/jpeg,image/png,image/webp"
+											className="sr-only"
+											onChange={(event) => {
+												const file = event.target.files?.[0];
+												event.target.value = "";
+												if (!file) return;
+												void (async () => {
+													const prepared = await prepareImage(file);
+													const form = new FormData();
+													form.set("file", prepared.file);
+													form.set("thumb", prepared.thumb);
+													form.set("storage", "public");
+													form.set("purpose", "service");
+													const token = await getToken();
+													const headers = new Headers();
+													if (token) headers.set("Authorization", `Bearer ${token}`);
+													const response = await fetch("/api/admin/media/upload", {
+														method: "POST",
+														headers,
+														body: form,
+													});
+													if (!response.ok) return;
+													const json = (await response.json()) as { key: string };
+													patch.mutate({ id: service.id, body: { imageKey: json.key } });
+												})();
+											}}
+										/>
+									</label>
 								</div>
+							</div>
+							<div className="flex flex-wrap items-center justify-end gap-2">
 								<label className="flex items-center gap-2 text-sm">
 									<input
 										type="checkbox"
@@ -801,7 +1064,7 @@ export function AdminServicesPage({ mode = "services" }: { mode?: "services" | "
 								</label>
 							</div>
 							<div className="grid gap-3 md:grid-cols-3">
-								<Field label="EGP">
+								<Field label={t("book.egp")}>
 									<input
 										className={inputClass}
 										type="number"
@@ -832,21 +1095,24 @@ export function AdminServicesPage({ mode = "services" }: { mode?: "services" | "
 									/>
 								</Field>
 							</div>
-						</Panel>
+						</AdminRowFold>
 					</li>
-				))}
+					);
+				})}
 			</ul>
 		</section>
 	);
 }
 
 export function AdminPlansPage({ embedded = false }: { embedded?: boolean }) {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
 	const getToken = useToken();
 	const queryClient = useQueryClient();
 	const [customerId, setCustomerId] = useState("");
 	const [serviceId, setServiceId] = useState("");
 	const [sessions, setSessions] = useState("2");
+	const [sessionStarts, setSessionStarts] = useState(["", ""]);
+	const [planError, setPlanError] = useState("");
 	const customers = useQuery({
 		queryKey: ["customers", ""],
 		queryFn: () =>
@@ -865,25 +1131,62 @@ export function AdminPlansPage({ embedded = false }: { embedded?: boolean }) {
 					customerId: string;
 					serviceId: string;
 					includedSessionCount: number;
+					sessionsDone: number;
+					schedule?: Array<{ sessionIndex: number; startsAt: string; status: string }>;
+					status: string;
 					createdAt: string;
+					customerName: string;
+					customerPhone: string | null;
+					serviceNameAr: string;
+					serviceNameEn: string;
 				}>;
 			}>("/api/admin/plans", getToken),
 	});
 	const create = useMutation({
-		mutationFn: () =>
-			adminJson("/api/admin/plans", getToken, {
+		mutationFn: () => {
+			const count = Number(sessions) || 1;
+			if (sessionStarts.length !== count || sessionStarts.some((value) => !value)) {
+				throw new Error(t("admin.sessionDatesRequired"));
+			}
+			return adminJson("/api/admin/plans", getToken, {
 				method: "POST",
 				body: JSON.stringify({
 					customerId,
 					serviceId,
-					includedSessionCount: Number(sessions) || 1,
+					includedSessionCount: count,
+					sessionStarts: sessionStarts.map((value) => new Date(`${value}:00+02:00`).toISOString()),
 				}),
+			});
+		},
+		onSuccess: () => {
+			setPlanError("");
+			void queryClient.invalidateQueries({ queryKey: ["admin-plans"] });
+			void queryClient.invalidateQueries({ queryKey: ["admin-sessions"] });
+			void queryClient.invalidateQueries({ queryKey: ["calendar"] });
+		},
+		onError: (err) => {
+			const message = err instanceof Error ? err.message : "";
+			if (message.includes("409")) setPlanError(t("admin.slotTaken"));
+			else if (message.includes("400")) setPlanError(t("admin.slotUnavailable"));
+			else setPlanError(message || t("admin.sessionDatesRequired"));
+		},
+	});
+	const recordSession = useMutation({
+		mutationFn: ({ planId, sessionIndex }: { planId: string; sessionIndex: number }) =>
+			adminJson("/api/admin/sessions", getToken, {
+				method: "POST",
+				body: JSON.stringify({ treatmentPlanId: planId, sessionIndex }),
 			}),
-		onSuccess: () => queryClient.invalidateQueries({ queryKey: ["admin-plans"] }),
+		onSuccess: () => {
+			void queryClient.invalidateQueries({ queryKey: ["admin-plans"] });
+			void queryClient.invalidateQueries({ queryKey: ["admin-sessions"] });
+			void queryClient.invalidateQueries({ queryKey: ["calendar"] });
+		},
 	});
 	return (
 		<section className="space-y-4">
 			{embedded ? null : <h1 className="font-serif text-4xl">{t("admin.plans")}</h1>}
+			<AdminCreateFold label={t("admin.createPlan")}>
 			<Panel>
 				<form
 					className="grid gap-3 md:grid-cols-4"
@@ -907,7 +1210,7 @@ export function AdminPlansPage({ embedded = false }: { embedded?: boolean }) {
 							<option value="">{t("admin.selectService")}</option>
 							{(services.data?.services ?? []).map((s) => (
 								<option key={s.id} value={s.id}>
-									{s.nameEn}
+									{i18n.language === "ar" ? s.nameAr : s.nameEn}
 								</option>
 							))}
 						</select>
@@ -918,7 +1221,14 @@ export function AdminPlansPage({ embedded = false }: { embedded?: boolean }) {
 							type="number"
 							min={1}
 							value={sessions}
-							onChange={(e) => setSessions(e.target.value)}
+							onChange={(e) => {
+								const next = e.target.value;
+								setSessions(next);
+								const count = Math.min(12, Math.max(1, Number(next) || 1));
+								setSessionStarts((current) =>
+									Array.from({ length: count }, (_, index) => current[index] ?? ""),
+								);
+							}}
 						/>
 					</Field>
 					<div className="flex items-end">
@@ -926,15 +1236,87 @@ export function AdminPlansPage({ embedded = false }: { embedded?: boolean }) {
 							{t("admin.createPlan")}
 						</Button>
 					</div>
+					<div className="grid gap-3 md:col-span-4 md:grid-cols-2">
+						{sessionStarts.map((value, index) => (
+							<Field key={index} label={`${t("admin.session")} ${index + 1}`}>
+								<input
+									className={inputClass}
+									type="datetime-local"
+									value={value}
+									onChange={(e) =>
+										setSessionStarts((current) =>
+											current.map((item, itemIndex) => (itemIndex === index ? e.target.value : item)),
+										)
+									}
+									required
+								/>
+							</Field>
+						))}
+					</div>
+					{planError ? <p className="text-sm text-rose-brown md:col-span-4">{planError}</p> : null}
 				</form>
 			</Panel>
+			</AdminCreateFold>
+			<p className="text-sm text-deep-brown/70">{t("admin.treatmentsTrackHelp")}</p>
 			<ul className="space-y-2">
 				{(query.data?.plans ?? []).map((plan) => (
 					<li key={plan.id}>
-						<Panel className="text-sm">
-							{plan.id.slice(0, 8)} · {plan.includedSessionCount} sessions ·{" "}
-							{new Date(plan.createdAt).toLocaleDateString()}
-						</Panel>
+						<AdminRowFold
+							summary={
+								<div className="text-sm">
+									<p className="font-medium">
+										{plan.customerName}
+										{plan.customerPhone ? ` · ${plan.customerPhone}` : ""}
+									</p>
+									<p
+										style={{
+											color: serviceColor(
+												services.data?.services.find((service) => service.id === plan.serviceId)?.slug ?? "service",
+												services.data?.services.find((service) => service.id === plan.serviceId)?.color,
+											),
+										}}
+									>
+										{i18n.language === "ar" ? plan.serviceNameAr : plan.serviceNameEn} ·{" "}
+										{plan.sessionsDone}/{plan.includedSessionCount} {t("admin.sessions")} ·{" "}
+										{t(`admin.planStatus.${plan.status}`, { defaultValue: plan.status })}
+									</p>
+								</div>
+							}
+						>
+							<p className="text-sm">
+								<Link className="underline" to={`/admin/customers/${plan.customerId}`}>
+									{plan.customerName}
+								</Link>
+							</p>
+							{(plan.schedule ?? []).length ? (
+								<ul className="space-y-1 text-deep-brown/70">
+									{(plan.schedule ?? []).map((item) => (
+										<li key={item.sessionIndex}>
+											{t("admin.session")} {item.sessionIndex} ·{" "}
+											{formatStudioDateTime(item.startsAt, i18n.language)} ·{" "}
+											{t(`portal.status.${item.status}`, { defaultValue: item.status })}
+										</li>
+									))}
+								</ul>
+							) : null}
+							{plan.sessionsDone < plan.includedSessionCount ? (
+								<Button
+									type="button"
+									size="sm"
+									disabled={recordSession.isPending}
+									onClick={() =>
+										recordSession.mutate({
+											planId: plan.id,
+											sessionIndex: plan.sessionsDone + 1,
+										})
+									}
+								>
+									{t("admin.recordSession")} {plan.sessionsDone + 1}
+								</Button>
+							) : (
+								<p className="text-deep-brown/60">{t("admin.treatmentComplete")}</p>
+							)}
+						</AdminRowFold>
 					</li>
 				))}
 			</ul>
@@ -943,7 +1325,7 @@ export function AdminPlansPage({ embedded = false }: { embedded?: boolean }) {
 }
 
 export function AdminSessionsPage({ embedded = false }: { embedded?: boolean }) {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
 	const getToken = useToken();
 	const query = useQuery({
 		queryKey: ["admin-sessions"],
@@ -955,6 +1337,11 @@ export function AdminSessionsPage({ embedded = false }: { embedded?: boolean }) 
 					sessionIndex: number;
 					createdAt: string;
 					notes: string | null;
+					customerId: string;
+					customerName: string;
+					serviceNameAr: string;
+					serviceNameEn: string;
+					includedSessionCount: number;
 				}>;
 			}>("/api/admin/sessions", getToken),
 	});
@@ -966,8 +1353,12 @@ export function AdminSessionsPage({ embedded = false }: { embedded?: boolean }) 
 				{(query.data?.sessions ?? []).map((session) => (
 					<li key={session.id}>
 						<Panel className="text-sm">
-							#{session.sessionIndex} · plan {session.treatmentPlanId.slice(0, 8)} ·{" "}
-							{new Date(session.createdAt).toLocaleString()}
+							<Link className="underline" to={`/admin/customers/${session.customerId}`}>
+								{session.customerName}
+							</Link>
+							{" · "}
+							{i18n.language === "ar" ? session.serviceNameAr : session.serviceNameEn} · {t("admin.session")} {session.sessionIndex}/
+							{session.includedSessionCount} · {new Date(session.createdAt).toLocaleString()}
 							{session.notes ? ` · ${session.notes}` : ""}
 						</Panel>
 					</li>
@@ -1007,6 +1398,7 @@ export function AdminPromotionsHubPage() {
 	return (
 		<section className="space-y-4">
 			<h1 className="font-serif text-4xl">{t("admin.promotions")}</h1>
+			<AdminCreateFold label={t("admin.addPromotion")}>
 			<Panel>
 				<form
 					className="flex flex-wrap gap-3"
@@ -1033,6 +1425,7 @@ export function AdminPromotionsHubPage() {
 					<Button type="submit">{t("admin.addPromotion")}</Button>
 				</form>
 			</Panel>
+			</AdminCreateFold>
 			<ul className="space-y-2">
 				{(query.data?.promotions ?? []).map((promo) => (
 					<li key={promo.id}>
@@ -1040,7 +1433,7 @@ export function AdminPromotionsHubPage() {
 							{promo.code}
 							{promo.percentOff != null ? ` · ${promo.percentOff}%` : ""}
 							{promo.amountOffPiasters != null
-								? ` · ${egpFromPiasters(promo.amountOffPiasters)} EGP off`
+								? ` · ${egpFromPiasters(promo.amountOffPiasters)} ${t("book.egp")}`
 								: ""}
 						</Panel>
 					</li>
@@ -1142,7 +1535,7 @@ export function AdminReportsHubPage() {
 							<p className="text-xs uppercase tracking-wide text-deep-brown/55">{label}</p>
 							<p className="mt-1 text-2xl font-medium">
 								{typeof query.data[key] === "number"
-									? `${egpFromPiasters(query.data[key] as number)} EGP`
+									? `${egpFromPiasters(query.data[key] as number)} ${t("book.egp")}`
 									: String(query.data[key] ?? "—")}
 							</p>
 						</Panel>

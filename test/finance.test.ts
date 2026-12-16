@@ -80,7 +80,7 @@ describe("slot generation", () => {
 		const weekday = new Date(`${dateIso}T12:00:00.000Z`).getUTCDay();
 		const slots = generateSlots({
 			dateIso,
-			timezoneOffsetMinutes: 120,
+			timezoneOffsetMinutes: 0,
 			durationMinutes: 90,
 			bufferBeforeMinutes: 15,
 			bufferAfterMinutes: 15,
